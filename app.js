@@ -2,7 +2,7 @@ import { FOODS } from './foods.js';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
 /* ================= Grundlagen ================= */
-const APP_VERSION = '2.1.0';
+const APP_VERSION = '2.2.0';
 const MEALS = [
   { id: 'breakfast', label: 'Frühstück', short: 'Frühstück' },
   { id: 'lunch', label: 'Mittagessen', short: 'Mittag' },
@@ -561,9 +561,10 @@ window.addEventListener('popstate', () => { if (sheetHistory) { sheetHistory = f
 function openFoodSheet(food, { entry = null } = {}) {
   const editing = !!entry;
   const dayKey = entry ? entry.date : state.date;
-  let grams = entry ? entry.grams : (food.portions?.[0]?.g || 100);
+  // Gescannte/Marken-Produkte starten immer bei 100 g, Grundnahrungsmittel bei ihrer typischen Portion
+  let grams = entry ? entry.grams : food.source === 'local' ? (food.portions?.[0]?.g || 100) : 100;
   const portions = [...(food.portions || [])];
-  if (!portions.some(p => p.g === 100)) portions.push({ label: '100 g', g: 100 });
+  if (food.source === 'local' && !portions.some(p => p.g === 100)) portions.push({ label: '100 g', g: 100 });
 
   const sheet = openSheet(`
     <div class="sheet-top">
@@ -573,10 +574,11 @@ function openFoodSheet(food, { entry = null } = {}) {
     </div>
     <div class="qty">
       <button class="icon-btn" data-step="-1" aria-label="Weniger">${ICON.minus}</button>
-      <label class="field"><input id="grams" type="text" inputmode="decimal" value="${plainG(grams)}" aria-label="Menge in Gramm"><span>g</span></label>
+      <label class="field"><input id="grams" type="text" inputmode="numeric" pattern="[0-9]*" value="${plainG(grams)}" aria-label="Menge in Gramm"><span>g</span></label>
       <button class="icon-btn" data-step="1" aria-label="Mehr">${ICON.plus}</button>
     </div>
-    <div class="portions">
+    <p class="qty-hint">Zahl antippen für exakte Menge</p>
+    <div class="portions" ${portions.length ? '' : 'hidden'}>
       ${portions.map(p => `<button class="pill" data-portion="${p.g}">${esc(p.label)}${p.label === '100 g' || p.label.includes('(') ? '' : ` · ${fmtG(p.g)} g`}</button>`).join('')}
     </div>
     <div class="calc"><div class="k num" id="r-kcal"></div><div class="m num" id="r-mac"></div></div>
@@ -602,13 +604,17 @@ function openFoodSheet(food, { entry = null } = {}) {
     grams = g;
   };
   input.addEventListener('input', update);
-  input.addEventListener('focus', () => input.select());
+  // Beim Antippen alles markieren, damit man direkt die exakte Zahl eintippen kann (auch auf dem iPhone)
+  // Beim Antippen wird das Feld geleert (alte Zahl bleibt grau sichtbar), damit man direkt die exakte Menge tippt
+  let before = '';
+  input.addEventListener('focus', () => { before = input.value; input.placeholder = before; input.value = ''; });
+  input.addEventListener('blur', () => { if (!input.value.trim()) { input.value = before; update(); } });
   input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); });
   sheet.addEventListener('click', e => {
     const step = e.target.closest('[data-step]');
     if (step) {
       const g = parseNum(input.value) || 0;
-      const d = g < 20 ? 1 : g < 100 ? 5 : 10;
+      const d = 10;
       input.value = plainG(Math.max(0, +step.dataset.step > 0 ? Math.floor(g / d) * d + d : Math.ceil(g / d) * d - d));
       update();
     }
