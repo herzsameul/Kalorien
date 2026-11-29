@@ -238,3 +238,12 @@ svg { display: block; }
 }
 .toast.show { transform: none; opacity: 1; pointer-events: auto; }
 .toast button { color: var(--accent); font-weight: 600; }
+
+/* Scanner v2 */
+#scan-video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.scan-frame { top: 40%; height: 20%; }
+.scan-frame::after { content: ""; position: absolute; left: 4%; right: 4%; top: 50%; height: 2px; background: rgba(255,255,255,.7); }
+.scan-msg { background: #000; }
+.torch { position: absolute; right: 12px; bottom: 12px; height: 36px; padding: 0 14px; border-radius: 99px; background: rgba(0,0,0,.55); color: #fff; font-size: 14px; }
+.torch.on { background: #fff; color: #000; }
+.scan-alt { margin-top: 12px; }

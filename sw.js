@@ -1,10 +1,10 @@
 // Service Worker: App-Shell offline verfügbar machen, Produktbilder zwischenspeichern.
-const VERSION = 'v2.0.0';
+const VERSION = 'v2.1.0';
 const SHELL = `kalorien-shell-${VERSION}`;
 const IMAGES = 'kalorien-images';
 const ASSETS = [
   './', 'index.html', 'styles.css', 'app.js', 'foods.js', 'config.js', 'manifest.webmanifest',
-  'lib/html5-qrcode.min.js',
+  'lib/zxing-reader.js', 'lib/zxing_reader.wasm',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
 
@@ -25,17 +25,16 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
 
-  // Eigene Dateien: Cache zuerst, im Hintergrund aktualisieren
+  // Eigene Dateien: zuerst aus dem Netz (damit Updates sofort ankommen), offline aus dem Cache
   if (url.origin === location.origin) {
     e.respondWith(
-      caches.open(SHELL).then(async cache => {
-        const cached = await cache.match(req, { ignoreSearch: true }) ||
-          (req.mode === 'navigate' ? await cache.match('index.html') : undefined);
-        const network = fetch(req).then(res => {
-          if (res.ok) cache.put(req, res.clone());
-          return res;
-        }).catch(() => cached);
-        return cached || network;
+      fetch(req).then(res => {
+        if (res.ok) caches.open(SHELL).then(c => c.put(req, res.clone()));
+        return res;
+      }).catch(async () => {
+        const cache = await caches.open(SHELL);
+        return (await cache.match(req, { ignoreSearch: true })) ||
+          (req.mode === 'navigate' ? await cache.match('index.html') : Response.error());
       })
     );
     return;

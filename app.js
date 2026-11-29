@@ -2,7 +2,7 @@ import { FOODS } from './foods.js';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
 /* ================= Grundlagen ================= */
-const APP_VERSION = '2.0.0';
+const APP_VERSION = '2.1.0';
 const MEALS = [
   { id: 'breakfast', label: 'Frühstück', short: 'Frühstück' },
   { id: 'lunch', label: 'Mittagessen', short: 'Mittag' },
@@ -693,82 +693,175 @@ function openCustomSheet({ barcode = '', name = '', notice = '', prefill = null 
 }
 
 /* ---------- Barcode-Scanner ---------- */
-let scannerLibPromise = null;
-function loadScannerLib() {
-  if (window.__Html5QrcodeLibrary__) return Promise.resolve(window.__Html5QrcodeLibrary__);
-  scannerLibPromise ||= new Promise((res, rej) => {
+// Erkennung: natives BarcodeDetector (Android/Chrome), sonst ZXing (WebAssembly, z. B. iPhone)
+const SCAN_FORMATS = ['EAN13', 'EAN8', 'UPCA', 'UPCE', 'QRCode'];
+let zxingPromise = null;
+function loadZXing() {
+  zxingPromise ||= new Promise((res, rej) => {
+    if (window.ZXingWASM) return res(window.ZXingWASM);
     const s = document.createElement('script');
-    s.src = 'lib/html5-qrcode.min.js';
-    s.onload = () => res(window.__Html5QrcodeLibrary__);
-    s.onerror = () => { scannerLibPromise = null; rej(new Error('lib')); };
+    s.src = 'lib/zxing-reader.js';
+    s.onload = () => res(window.ZXingWASM);
+    s.onerror = () => rej(new Error('lib'));
     document.head.appendChild(s);
-  });
-  return scannerLibPromise;
+  }).then(async Z => {
+    await Z.prepareZXingModule({
+      overrides: { locateFile: (path, prefix) => path.endsWith('.wasm') ? new URL('lib/' + path, location.href).href : prefix + path },
+      fireImmediately: true,
+    });
+    return Z;
+  }).catch(e => { zxingPromise = null; throw e; });
+  return zxingPromise;
+}
+let nativeDetector;
+async function getNativeDetector() {
+  if (nativeDetector !== undefined) return nativeDetector;
+  nativeDetector = null;
+  try {
+    if ('BarcodeDetector' in window) {
+      const want = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'qr_code'];
+      const have = await window.BarcodeDetector.getSupportedFormats();
+      const formats = want.filter(f => have.includes(f));
+      if (formats.includes('ean_13')) nativeDetector = new window.BarcodeDetector({ formats });
+    }
+  } catch {}
+  return nativeDetector;
+}
+// EAN/GTIN aus dem gelesenen Text (auch aus QR-Links nach GS1 Digital Link …/01/<GTIN>)
+function toGtin(text) {
+  const t = String(text || '').trim();
+  let g = t.match(/\/01\/(\d{8,14})/)?.[1] || (/^\d{8,14}$/.test(t) ? t : '');
+  if (g.length === 14 && g.startsWith('0')) g = g.slice(1);
+  return g;
+}
+async function decodeSource(source) {
+  const det = await getNativeDetector();
+  if (det) {
+    try { const r = await det.detect(source); const g = r.map(x => toGtin(x.rawValue)).find(Boolean); if (g) return g; } catch {}
+  }
+  const Z = await loadZXing();
+  const res = await Z.readBarcodes(source, { formats: SCAN_FORMATS, tryHarder: true, maxNumberOfSymbols: 1 });
+  return res.map(x => toGtin(x.text)).find(Boolean) || '';
 }
 
 function openScanner() {
-  let scanner = null, done = false;
-  const stop = () => { const s = scanner; scanner = null; if (s) { try { s.stop().then(() => s.clear()).catch(() => {}); } catch {} } };
+  let stream = null, done = false, timer = null;
+  const stop = () => {
+    done = true; clearTimeout(timer);
+    stream?.getTracks().forEach(t => t.stop()); stream = null;
+  };
   const sheet = openSheet(`
     <div class="sheet-top">
-      <div class="grow"><h2>Barcode scannen</h2></div>
+      <div class="grow"><h2>Barcode scannen</h2><small>Etwa 15–20 cm Abstand halten</small></div>
       <button class="icon-btn" data-action="close-sheet" aria-label="Schließen">${ICON.close}</button>
     </div>
     <div class="scanner">
-      <div id="reader"></div>
+      <video id="scan-video" playsinline muted autoplay></video>
       <div class="scan-frame" hidden></div>
       <div class="scan-msg" id="scan-msg"><div class="spinner"></div></div>
+      <button class="torch" id="torch" hidden>Licht</button>
+    </div>
+    <div class="scan-alt">
+      <label class="btn block" for="scan-photo">Foto vom Barcode machen</label>
+      <input type="file" id="scan-photo" accept="image/*" capture="environment" hidden>
     </div>
     <form class="manual-code" id="manual-code">
-      <input name="code" inputmode="numeric" placeholder="Nummer eintippen" autocomplete="off">
+      <input name="code" inputmode="numeric" placeholder="Oder Nummer eintippen" autocomplete="off">
       <button class="btn" type="submit">Suchen</button>
     </form>`, { full: true, onClose: stop });
 
+  const video = sheet.querySelector('#scan-video');
   const msg = sheet.querySelector('#scan-msg');
-  const onCode = code => {
-    if (done) return;
-    done = true;
-    navigator.vibrate?.(50);
+  const frame = sheet.querySelector('.scan-frame');
+  let finished = false;
+  const showMsg = html => { msg.hidden = false; msg.innerHTML = html; };
+  const finish = code => {
+    if (finished) return;
+    finished = true;
     stop();
+    navigator.vibrate?.(60);
     lookupBarcode(code);
   };
+
   sheet.querySelector('#manual-code').addEventListener('submit', e => {
     e.preventDefault();
     const code = e.target.elements.code.value.replace(/\D/g, '');
     if (code.length < 6) { toast('Bitte eine gültige Nummer eingeben'); return; }
-    onCode(code);
+    finish(code);
   });
+  sheet.querySelector('#scan-photo').addEventListener('change', async e => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    toast('Foto wird gelesen …');
+    let code = '';
+    try { code = await decodeSource(await createImageBitmap(file)); } catch {}
+    if (!code) { try { code = await decodeSource(file); } catch {} }
+    if (code) finish(code);
+    else toast('Kein Barcode erkannt – gerade und formatfüllend fotografieren');
+  });
+
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
-    msg.innerHTML = '<p>Kamera nicht verfügbar (die App muss über HTTPS laufen).<br>Du kannst die Nummer unten eintippen.</p>';
+    showMsg('<p>Live-Kamera nicht verfügbar.<br>Nutze „Foto vom Barcode machen“.</p>');
     return;
   }
-  loadScannerLib().then(lib => {
-    if (!sheet.isConnected || done) return;
-    const F = lib.Html5QrcodeSupportedFormats;
-    const s = scanner = new lib.Html5Qrcode('reader', {
-      verbose: false,
-      formatsToSupport: [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.QR_CODE],
-      experimentalFeatures: { useBarCodeDetectorIfSupported: true },
-    });
-    return s.start(
-      { facingMode: 'environment' },
-      { fps: 12, qrbox: (w, h) => ({ width: Math.floor(w * 0.8), height: Math.floor(Math.min(h * 0.3, w * 0.5)) }), disableFlip: true },
-      text => {
-        // EAN direkt, oder GTIN aus einem QR-Code-Link (GS1 Digital Link …/01/<GTIN>)
-        const digits = text.replace(/\D/g, '');
-        let gtin = text.match(/\/01\/(\d{8,14})/)?.[1] || (/^\d{8,14}$/.test(text.trim()) ? digits : '');
-        if (!gtin) return;
-        if (gtin.length === 14 && gtin.startsWith('0')) gtin = gtin.slice(1);
-        onCode(gtin);
-      },
-      () => {}
-    ).then(() => {
-      if (scanner !== s) { s.stop().catch(() => {}); return; }
-      msg.remove(); sheet.querySelector('.scan-frame').hidden = false;
-    });
+  loadZXing().catch(() => {}); // im Hintergrund vorladen
+
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  // Ausschnitt des Videobilds, der dem sichtbaren Scan-Rahmen entspricht (object-fit: cover)
+  function frameRegion() {
+    const vw = video.videoWidth, vh = video.videoHeight;
+    const box = video.getBoundingClientRect(), fr = frame.getBoundingClientRect();
+    const scale = Math.max(box.width / vw, box.height / vh);
+    const offX = (vw * scale - box.width) / 2, offY = (vh * scale - box.height) / 2;
+    const padY = fr.height * 0.6;
+    const x = clamp((fr.left - box.left + offX) / scale, 0, vw);
+    const y = clamp((fr.top - box.top - padY + offY) / scale, 0, vh);
+    return { x, y, w: Math.min(fr.width / scale, vw - x), h: Math.min((fr.height + 2 * padY) / scale, vh - y) };
+  }
+  let round = 0;
+  async function tick() {
+    if (done) return;
+    try {
+      if (video.readyState >= 2 && video.videoWidth) {
+        // Meist nur den Rahmen prüfen, jedes dritte Mal das ganze Bild
+        const r = (round++ % 3 === 2) ? { x: 0, y: 0, w: video.videoWidth, h: video.videoHeight } : frameRegion();
+        const s = Math.min(1, 1280 / r.w);
+        canvas.width = Math.max(1, Math.round(r.w * s)); canvas.height = Math.max(1, Math.round(r.h * s));
+        ctx.drawImage(video, r.x, r.y, r.w, r.h, 0, 0, canvas.width, canvas.height);
+        const code = await decodeSource(ctx.getImageData(0, 0, canvas.width, canvas.height));
+        if (code && !done) { finish(code); return; }
+      }
+    } catch {}
+    if (!done) timer = setTimeout(tick, 60);
+  }
+
+  navigator.mediaDevices.getUserMedia({
+    audio: false,
+    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+  }).then(async s => {
+    if (done) { s.getTracks().forEach(t => t.stop()); return; }
+    stream = s;
+    video.srcObject = s;
+    await video.play().catch(() => {});
+    const track = s.getVideoTracks()[0];
+    const caps = track.getCapabilities?.() || {};
+    const adv = [];
+    if (caps.focusMode?.includes('continuous')) adv.push({ focusMode: 'continuous' });
+    if (caps.zoom && caps.zoom.max >= 1.5) adv.push({ zoom: Math.min(2, caps.zoom.max) });
+    if (adv.length) track.applyConstraints({ advanced: adv }).catch(() => {});
+    if (caps.torch) {
+      const btn = sheet.querySelector('#torch');
+      let on = false;
+      btn.hidden = false;
+      btn.onclick = () => { on = !on; track.applyConstraints({ advanced: [{ torch: on }] }).catch(() => {}); btn.classList.toggle('on', on); };
+    }
+    msg.hidden = true; frame.hidden = false;
+    tick();
   }).catch(err => {
-    const denied = /NotAllowed|Permission/i.test(err?.name || String(err));
-    msg.innerHTML = `<p>${denied ? 'Kamerazugriff verweigert – bitte in den Browser-Einstellungen erlauben.' : 'Kamera konnte nicht gestartet werden.'}<br>Du kannst die Nummer unten eintippen.</p>`;
+    const denied = /NotAllowed|Permission|Security/i.test(err?.name || String(err));
+    showMsg(`<p>${denied ? 'Kamerazugriff wurde nicht erlaubt.<br><small>iPhone: Einstellungen → Apps → Safari → Kamera → „Erlauben“, dann die App neu öffnen.</small>' : 'Kamera konnte nicht gestartet werden.'}<br><br>Alternativ: „Foto vom Barcode machen“.</p>`);
   });
 }
 

@@ -27,6 +27,6 @@ Er öffnet den Link, gibt seinen Namen ein → „Beitreten“.
 - `config.js`: Supabase-Zugang
 - `supabase.sql`: Tabelle und Funktionen für das Battle
 - `sw.js`, `manifest.webmanifest`, `icons/`: PWA (installierbar, offline nutzbar)
-- `lib/html5-qrcode.min.js`: Barcode-Scanner (Apache-2.0)
+- `lib/zxing-reader.js`, `lib/zxing_reader.wasm`: Barcode-Erkennung (zxing-wasm, MIT / Apache-2.0)
 
 Einträge bleiben auf dem Gerät (localStorage). Geteilt werden nur Tagessummen.
