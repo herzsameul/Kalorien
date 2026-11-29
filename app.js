@@ -2,7 +2,7 @@ import { FOODS } from './foods.js';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
 /* ================= Grundlagen ================= */
-const APP_VERSION = '2.2.1';
+const APP_VERSION = '2.3.0';
 const MEALS = [
   { id: 'breakfast', label: 'Frühstück', short: 'Frühstück' },
   { id: 'lunch', label: 'Mittagessen', short: 'Mittag' },
@@ -62,6 +62,7 @@ let products = store.get('kt_products', {});
 let recent = store.get('kt_recent', []);
 let battle = { team: '', member: '', rows: [], synced: 0, error: '', ...store.get('kt_battle', {}) };
 let pending = new Set(store.get('kt_pending', []));
+let weights = store.get('kt_weight', {});      // { 'YYYY-MM-DD': kg }
 
 const saveSettings = () => store.set('kt_settings', settings);
 const saveLog = () => store.set('kt_log', log);
@@ -69,6 +70,7 @@ const saveProducts = () => store.set('kt_products', products);
 const saveRecent = () => store.set('kt_recent', recent);
 const saveBattle = () => store.set('kt_battle', battle);
 const savePending = () => store.set('kt_pending', [...pending]);
+const saveWeights = () => store.set('kt_weight', weights);
 if (!battle.member) { battle.member = crypto.randomUUID ? crypto.randomUUID() : uid() + uid(); saveBattle(); }
 
 if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
@@ -81,13 +83,14 @@ const resolveFood = id => FOOD_BY_ID.get(id) || products[id] || null;
 function changedDay(k) { saveLog(); queueSync(k); }
 
 /* ================= Zustand & Rendering ================= */
-const state = { view: 'diary', date: todayKey(), addMeal: defaultMeal(), query: '', joinCode: '' };
+const state = { view: 'diary', date: todayKey(), addMeal: defaultMeal(), query: '', joinCode: '', wRange: 'week', wSel: null };
 
 function render() {
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.view === state.view));
   const v = $('#view');
   if (state.view === 'diary') v.innerHTML = viewDiary();
   else if (state.view === 'add') { v.innerHTML = viewAdd(); renderResults(); }
+  else if (state.view === 'weight') v.innerHTML = viewWeight();
   else if (state.view === 'battle') v.innerHTML = viewBattle();
   else if (state.view === 'settings') v.innerHTML = viewSettings();
 }
@@ -336,7 +339,7 @@ async function pushBattle() {
     keys.forEach(k => pending.delete(k)); savePending();
     battle.error = '';
   } catch (e) {
-    battle.error = /team full/i.test(e.message) ? 'Dieses Battle hat schon zwei Teilnehmer.' : 'Synchronisierung fehlgeschlagen';
+    battle.error = /team full/i.test(e.message) ? 'Dieses Battle ist voll (max. 5 Teilnehmer).' : 'Synchronisierung fehlgeschlagen';
   } finally { pushing = false; }
 }
 let pulling = null;
@@ -355,93 +358,94 @@ function pullBattle() {
 }
 
 function battleData() {
-  // Eigene Werte kommen live vom Gerät, die des Bruders aus der Datenbank
-  const me = { name: settings.name || 'Ich', days: {} };
-  const rv = { name: '', days: {} };
+  // Eigene Werte kommen live vom Gerät, die der anderen aus der Datenbank
+  const players = new Map();
+  players.set(battle.member, { id: battle.member, name: settings.name || 'Ich', me: true, days: {} });
   for (const r of battle.rows) {
     if (r.member === battle.member) continue;
-    rv.name = r.name;
-    if (r.kcal > 0) rv.days[r.day] = { kcal: r.kcal, goal: r.goal || 1 };
+    if (!players.has(r.member)) players.set(r.member, { id: r.member, name: r.name, me: false, days: {} });
+    const p = players.get(r.member);
+    p.name = r.name;
+    if (r.kcal > 0) p.days[r.day] = { kcal: r.kcal, goal: r.goal || 1 };
   }
+  const me = players.get(battle.member);
   const t = todayKey();
   for (let i = 0; i <= 31; i++) {
     const k = shiftKey(t, -i);
     if (dayEntries(k).length) me.days[k] = { kcal: totals(dayEntries(k)).kcal, goal: settings.goal };
   }
-  return { me, rv };
+  return [...players.values()];
 }
-// Wer prozentual näher am eigenen Ziel liegt, gewinnt den Tag
+// Rangliste eines Tages: wer prozentual am nächsten am eigenen Ziel liegt, ist vorne
 const dist = d => Math.abs(d.kcal / (d.goal || 1) - 1);
-function winner(a, b) {
-  if (!a && !b) return null;
-  if (!b) return 'me';
-  if (!a) return 'rv';
-  const da = dist(a), db = dist(b);
-  if (Math.abs(da - db) < 0.005) return 'tie';
-  return da < db ? 'me' : 'rv';
+function ranking(players, k) {
+  return players.filter(p => p.days[k]).map(p => ({ p, d: p.days[k] })).sort((a, b) => dist(a.d) - dist(b.d));
 }
+const MEDAL = ['🥇', '🥈', '🥉'];
+const pctOf = d => d.kcal / d.goal * 100;
 
 function viewBattle() {
   const head = `<div class="head"><h1>Battle</h1>${battle.team ? `<button class="icon-btn" data-action="battle-refresh" aria-label="Aktualisieren">${ICON.refresh}</button>` : ''}</div>`;
   if (!BATTLE_ON) return head + `<p class="hint">Das Battle ist noch nicht eingerichtet: In <code>config.js</code> fehlt der Supabase-Zugang.</p>`;
   if (!battle.team) return head + battleSetup();
 
-  const { me, rv } = battleData();
-  const t = todayKey();
-  const hasRival = !!rv.name;
-  const wToday = hasRival ? winner(me.days[t], rv.days[t]) : null;
-  const card = (who, p, d) => {
-    const pct = d ? d.kcal / d.goal * 100 : 0;
-    const lead = wToday === who;
-    return `<div class="player ${who === 'rv' ? 'rival' : ''} ${lead ? 'lead' : ''}">
-      <div class="name">${esc(p.name || 'Wartet …')}${lead ? ' <span class="crown">👑</span>' : ''}</div>
-      <div class="kc num">${d ? fmt(d.kcal) : '–'} <small>kcal</small></div>
-      <div class="pct num">${d ? `${fmt(pct)} % von ${fmt(d.goal)}` : 'noch nichts'}</div>
-      <div class="bar"><i style="width:${clamp(pct, 0, 100)}%"></i></div>
-    </div>`;
-  };
-  const verdict = !hasRival ? 'Dein Bruder ist noch nicht dabei. Schick ihm den Einladungslink unten.'
-    : wToday === 'tie' ? 'Gleichstand.'
-    : wToday === 'me' ? 'Du liegst heute näher an deinem Ziel.'
-    : wToday === 'rv' ? `${esc(rv.name)} liegt heute näher an seinem Ziel.` : '';
+  const players = battleData();
+  const others = players.length > 1;
+  const t = todayKey(), y = shiftKey(t, -1);
+  const pname = p => esc(p.name) + (p.me ? ' <span class="muted small">(du)</span>' : '');
 
-  let sMe = 0, sRv = 0;
-  if (hasRival) for (let i = 1; i <= 30; i++) {
-    const k = shiftKey(t, -i);
-    const x = winner(me.days[k], rv.days[k]);
-    if (x === 'me') sMe++; else if (x === 'rv') sRv++;
+  // Gestriger Sieger
+  const yr = ranking(players, y);
+  const banner = others && yr.length ? `<div class="winner-banner">
+      <span class="trophy">🏆</span>
+      <div><small>Gestern gewonnen</small><b>${yr[0].p.me ? 'Du!' : esc(yr[0].p.name)}</b>
+      <span class="muted small num">${fmt(yr[0].d.kcal)} kcal · ${fmt(pctOf(yr[0].d))} % vom Ziel</span></div>
+    </div>` : '';
+
+  // Heutige Rangliste (live)
+  const tr = ranking(players, t);
+  const without = players.filter(p => !p.days[t]);
+  const today = `<div class="board">
+    ${tr.map((x, i) => `<div class="rank-row ${x.p.me ? 'me' : ''}">
+      <span class="pos">${MEDAL[i] || i + 1}</span>
+      <div class="who"><div class="nm">${pname(x.p)}</div><div class="bar"><i style="width:${clamp(pctOf(x.d), 0, 100)}%"></i></div></div>
+      <div class="kc num"><b>${fmt(x.d.kcal)}</b><small>${fmt(pctOf(x.d))} %</small></div>
+    </div>`).join('')}
+    ${without.map(p => `<div class="rank-row idle"><span class="pos">–</span><div class="who"><div class="nm">${pname(p)}</div></div><div class="kc"><small>noch nichts</small></div></div>`).join('')}
+  </div>`;
+
+  // Siege der letzten 30 Tage (abgeschlossene Tage)
+  const wins = new Map(players.map(p => [p.id, 0]));
+  for (let i = 1; i <= 30; i++) { const r = ranking(players, shiftKey(t, -i)); if (r.length) wins.set(r[0].p.id, wins.get(r[0].p.id) + 1); }
+  const table = [...players].sort((a, b) => wins.get(b.id) - wins.get(a.id));
+
+  // Verlauf
+  const hist = [];
+  for (let i = 1; i <= 14; i++) {
+    const k = shiftKey(t, -i), r = ranking(players, k);
+    if (r.length) hist.push({ k, r });
   }
-  const rows = [];
-  for (let i = 0; i <= 13; i++) {
-    const k = shiftKey(t, -i);
-    const a = me.days[k], b = rv.days[k];
-    if (a || b) rows.push({ k, a, b, w: hasRival && k !== t ? winner(a, b) : null });
-  }
-  const cell = (d, win, cls) => d
-    ? `<div class="c num ${win ? 'win ' + cls : ''}"><b>${fmt(d.kcal)}</b>${win ? ' 👑' : ''}<small>${fmt(d.kcal / d.goal * 100)} %</small></div>`
-    : `<div class="c none">–</div>`;
-  const rvName = esc(rv.name || 'Bruder');
 
   return head + `
-  <div class="vs">${card('me', me, me.days[t])}${card('rv', rv, rv.days[t])}</div>
-  <p class="verdict">${verdict}</p>
-  ${hasRival ? `
-  <div class="score">
-    <div class="side me"><b class="num">${sMe}</b><span>${esc(me.name)}</span></div>
-    <div class="colon">:</div>
-    <div class="side rv"><b class="num">${sRv}</b><span>${rvName}</span></div>
-  </div>
-  <p class="center muted small" style="margin:0">Tagessiege, letzte 30 Tage</p>` : ''}
+  ${banner}
+  <div class="label">Heute · live</div>
+  ${today}
+  <p class="muted small" style="margin:8px 0 0">Wer am nächsten an seinem eigenen Kalorienziel ist, liegt vorn. Um 0 Uhr steht der Tagessieger fest.</p>
+  ${!others ? `<p class="verdict">Noch allein hier. Schick den Einladungslink unten an deine Mitspieler.</p>` : `
+  <div class="label">Tagessiege · 30 Tage</div>
+  <div class="wins">${table.map(p => `<div class="win-row ${p.me ? 'me' : ''}"><span>${pname(p)}</span><b class="num">${wins.get(p.id)}</b></div>`).join('')}</div>
 
   <div class="label">Letzte 14 Tage</div>
   <div class="days">
-    <div class="day muted small"><div></div><div>${esc(me.name)}</div><div>${rvName}</div></div>
-    ${rows.length ? rows.map(r => `<div class="day"><div class="d">${r.k === t ? 'Heute' : weekday(r.k)}<small>${shortDate(r.k)}</small></div>
-      ${cell(r.a, r.w === 'me', 'me')}${cell(r.b, r.w === 'rv', 'rv')}</div>`).join('') : '<p class="hint">Noch keine Tage erfasst.</p>'}
-  </div>
+    ${hist.length ? hist.map(h => `<div class="hday">
+      <div class="d">${weekday(h.k)}<small>${shortDate(h.k)}</small></div>
+      <div class="w"><b>👑 ${h.r[0].p.me ? 'Du' : esc(h.r[0].p.name)}</b>
+        <small class="num">${h.r.map(x => `${esc(x.p.name)} ${fmt(x.d.kcal)}`).join(' · ')}</small></div>
+    </div>`).join('') : '<p class="hint">Noch keine abgeschlossenen Tage.</p>'}
+  </div>`}
 
   <div class="label">Einladung</div>
-  <p class="muted small" style="margin:6px 0 8px">Nur wer diesen Code hat, sieht eure Werte. Höchstens zwei Teilnehmer.</p>
+  <p class="muted small" style="margin:6px 0 8px">Nur wer diesen Code hat, sieht eure Tageswerte. Bis zu 5 Teilnehmer.</p>
   <div class="code">${esc(battle.team)}</div>
   <div class="stack"><button class="btn block" data-action="battle-share">Einladungslink senden</button></div>
   <p class="sync">${battle.error ? esc(battle.error) : battle.synced ? 'Synchronisiert um ' + new Date(battle.synced).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : ''}</p>`;
@@ -487,6 +491,157 @@ async function shareInvite() {
   const text = `${settings.name || 'Ich'} fordert dich zum Kalorien-Battle heraus:`;
   if (navigator.share) { try { await navigator.share({ title: 'Kalorien-Battle', text, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
   try { await navigator.clipboard.writeText(url); toast('Link kopiert'); } catch { toast(url); }
+}
+
+/* ---------- Gewicht ---------- */
+const W_RANGES = { week: { label: 'Woche', days: 7 }, m3: { label: '3 Monate', days: 91 }, m6: { label: '6 Monate', days: 182 }, y1: { label: '1 Jahr', days: 365 } };
+const fmtKg = n => nf1.format(Math.round(n * 10) / 10);
+const sortedWeights = () => Object.entries(weights).sort((a, b) => a[0].localeCompare(b[0]));
+
+function viewWeight() {
+  const all = sortedWeights();
+  const head = `<div class="head"><h1>Gewicht</h1><button class="btn sm primary" data-action="weight-add">${ICON.plus} Eintragen</button></div>`;
+  if (!all.length) return head + `<div class="w-empty"><p>Trag dein Gewicht regelmäßig ein, am besten morgens vor dem Frühstück. Hier siehst du dann deinen Verlauf über Woche, 3 und 6 Monate und das Jahr.</p>
+    <button class="btn primary block" data-action="weight-add">Erstes Gewicht eintragen</button></div>`;
+
+  const t = todayKey();
+  const range = W_RANGES[state.wRange];
+  const from = shiftKey(t, -(range.days - 1));
+  const pts = all.filter(([k]) => k >= from);
+  const last = all[all.length - 1];
+  // Startwert: erster Eintrag im Zeitraum (oder der letzte davor)
+  const before = all.filter(([k]) => k < from).pop();
+  const startPt = pts[0] || before;
+  const diff = startPt ? last[1] - startPt[1] : 0;
+  const avg = pts.length ? pts.reduce((s, [, v]) => s + v, 0) / pts.length : null;
+
+  const sel = pts.find(([k]) => k === state.wSel) || pts[pts.length - 1];
+  return head + `
+  <div class="w-now">
+    <div class="w-big num"><b id="w-val">${fmtKg(sel ? sel[1] : last[1])}</b> <span>kg</span></div>
+    <div class="muted small" id="w-date">${sel ? dayLabel(sel[0]) : dayLabel(last[0])}</div>
+  </div>
+  <div class="segmented w-seg">
+    ${Object.entries(W_RANGES).map(([id, r]) => `<button class="${state.wRange === id ? 'active' : ''}" data-action="weight-range" data-range="${id}">${r.label}</button>`).join('')}
+  </div>
+  <div class="w-chart" id="w-chart">${weightChart(pts, from, t)}</div>
+  <div class="w-stats num">
+    <div><small>Veränderung</small><b>${diff > 0 ? '+' : diff < 0 ? '−' : '±'}${fmtKg(Math.abs(diff))} kg</b></div>
+    <div><small>Durchschnitt</small><b>${avg != null ? fmtKg(avg) + ' kg' : '–'}</b></div>
+    <div><small>Einträge</small><b>${pts.length}</b></div>
+  </div>
+  <div class="label">Einträge</div>
+  <div class="list">${all.slice(-20).reverse().map(([k, v], i, arr) => {
+    const prev = all[all.length - 2 - i];
+    const d = prev ? v - prev[1] : 0;
+    return `<button class="row" data-action="weight-edit" data-key="${k}">
+      <span class="main"><b>${dayLabel(k)}</b><small>${keyToDate(k).toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' })}</small></span>
+      <span class="val num">${fmtKg(v)} kg ${prev ? `<small>${d > 0 ? '+' : d < 0 ? '−' : '±'}${fmtKg(Math.abs(d))}</small>` : ''}</span>
+    </button>`;
+  }).join('')}</div>`;
+}
+
+function weightChart(pts, from, to) {
+  if (!pts.length) return `<p class="hint center">Keine Einträge in diesem Zeitraum.</p>`;
+  const W = 360, H = 200, L = 36, R = 10, T = 12, B = 26;
+  const x0 = keyToDate(from).getTime(), x1 = keyToDate(to).getTime();
+  const vals = pts.map(p => p[1]);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  const pad = Math.max(0.5, (hi - lo) * 0.15); lo -= pad; hi += pad;
+  // „schöne“ Achsenschritte
+  const span = hi - lo, step = [0.5, 1, 2, 5, 10].find(s => span / s <= 4) || 20;
+  lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
+  const X = k => L + (keyToDate(k).getTime() - x0) / Math.max(1, x1 - x0) * (W - L - R);
+  const Y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+  const grid = []; for (let v = lo; v <= hi + 1e-9; v += step) grid.push(v);
+  // x-Beschriftung
+  const ticks = [];
+  if (state.wRange === 'week') for (let i = 0; i < 7; i++) { const k = shiftKey(from, i); ticks.push([k, weekday(k)]); }
+  else {
+    const d = keyToDate(from); d.setDate(1); d.setMonth(d.getMonth() + 1);
+    const every = state.wRange === 'y1' ? 2 : 1;
+    for (let i = 0; d <= keyToDate(to); i++, d.setMonth(d.getMonth() + 1)) if (i % every === 0) ticks.push([dateKey(d), d.toLocaleDateString('de-DE', { month: 'short' }).replace('.', '')]);
+  }
+  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join('');
+  const area = pts.length > 1 ? `${line}L${X(pts[pts.length - 1][0]).toFixed(1)},${H - B}L${X(pts[0][0]).toFixed(1)},${H - B}Z` : '';
+  const showDots = pts.length <= 31;
+  const lastP = pts[pts.length - 1];
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Gewichtsverlauf">
+    <defs><linearGradient id="wg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".22"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>
+    ${grid.map(v => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" class="gl"/><text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end" class="ax">${fmtKg(v)}</text>`).join('')}
+    ${ticks.map(([k, lbl]) => `<text x="${X(k)}" y="${H - 8}" text-anchor="middle" class="ax">${lbl}</text>`).join('')}
+    ${area ? `<path d="${area}" fill="url(#wg)"/>` : ''}
+    <path d="${line}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    ${showDots ? pts.map(p => `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="3" fill="var(--accent)" stroke="var(--bg)" stroke-width="2"/>`).join('') : ''}
+    <circle cx="${X(lastP[0])}" cy="${Y(lastP[1])}" r="5" fill="var(--accent)" stroke="var(--bg)" stroke-width="2"/>
+    <line id="w-cross" x1="0" x2="0" y1="${T}" y2="${H - B}" class="cross" visibility="hidden"/>
+    <circle id="w-dot" r="6" fill="var(--text)" stroke="var(--bg)" stroke-width="2" visibility="hidden"/>
+    <rect x="${L}" y="0" width="${W - L - R}" height="${H}" fill="transparent" class="hit" data-pts='${JSON.stringify(pts.map(p => [X(p[0]), Y(p[1]), p[0], p[1]]))}'/>
+  </svg>`;
+}
+
+// Antippen/Ziehen im Diagramm zeigt den Wert des nächsten Punkts
+function weightPointer(e) {
+  const hit = e.target.closest?.('.w-chart .hit');
+  if (!hit) return;
+  const svg = hit.ownerSVGElement;
+  const pts = JSON.parse(hit.dataset.pts);
+  const box = svg.getBoundingClientRect();
+  const x = (e.clientX - box.left) / box.width * svg.viewBox.baseVal.width;
+  let best = pts[0];
+  for (const p of pts) if (Math.abs(p[0] - x) < Math.abs(best[0] - x)) best = p;
+  const cross = svg.querySelector('#w-cross'), dot = svg.querySelector('#w-dot');
+  cross.setAttribute('x1', best[0]); cross.setAttribute('x2', best[0]); cross.setAttribute('visibility', 'visible');
+  dot.setAttribute('cx', best[0]); dot.setAttribute('cy', best[1]); dot.setAttribute('visibility', 'visible');
+  $('#w-val').textContent = fmtKg(best[3]);
+  $('#w-date').textContent = keyToDate(best[2]).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
+  state.wSel = best[2];
+}
+document.addEventListener('pointerdown', weightPointer);
+document.addEventListener('pointermove', e => { if (e.buttons || e.pointerType === 'mouse') weightPointer(e); });
+
+function openWeightSheet(key = null) {
+  const all = sortedWeights();
+  const editing = key && weights[key] != null;
+  const start = editing ? weights[key] : (all.length ? all[all.length - 1][1] : 75);
+  const sheet = openSheet(`
+    <div class="sheet-top">
+      <div class="grow"><h2>${editing ? 'Gewicht bearbeiten' : 'Gewicht eintragen'}</h2></div>
+      <button class="icon-btn" data-action="close-sheet" aria-label="Schließen">${ICON.close}</button>
+    </div>
+    <div class="qty">
+      <button class="icon-btn" data-wstep="-1" aria-label="Weniger">${ICON.minus}</button>
+      <label class="field"><input id="kg" type="text" inputmode="decimal" value="${fmtKg(start)}" aria-label="Gewicht in kg"><span>kg</span></label>
+      <button class="icon-btn" data-wstep="1" aria-label="Mehr">${ICON.plus}</button>
+    </div>
+    <p class="qty-hint">Zahl antippen zum Eintippen · ± 0,1 kg</p>
+    <div class="meal-select">
+      <span class="muted">Datum</span>
+      <input type="date" id="kg-date" value="${key || todayKey()}" max="${todayKey()}" ${editing ? 'disabled' : ''}>
+    </div>
+    <div class="actions ${editing ? 'two' : ''}">
+      ${editing ? `<button class="btn danger" id="kg-del">Löschen</button>` : ''}
+      <button class="btn primary" id="kg-save">Speichern</button>
+    </div>`);
+  const input = sheet.querySelector('#kg');
+  let before = '';
+  input.addEventListener('focus', () => { before = input.value; input.placeholder = before; input.value = ''; });
+  input.addEventListener('blur', () => { if (!input.value.trim()) input.value = before; });
+  sheet.addEventListener('click', e => {
+    const st = e.target.closest('[data-wstep]');
+    if (st) { const v = parseNum(input.value) || 0; input.value = fmtKg(Math.max(0, v + 0.1 * +st.dataset.wstep)); }
+  });
+  sheet.querySelector('#kg-save').addEventListener('click', () => {
+    const v = parseNum(input.value.trim() || before);
+    const k = sheet.querySelector('#kg-date').value || todayKey();
+    if (!(v >= 20 && v <= 400)) { toast('Bitte ein gültiges Gewicht eingeben'); return; }
+    weights[k] = Math.round(v * 10) / 10; saveWeights();
+    state.wSel = null; closeSheet(); render(); toast('Gewicht gespeichert');
+  });
+  sheet.querySelector('#kg-del')?.addEventListener('click', () => {
+    const old = weights[key]; delete weights[key]; saveWeights(); closeSheet(); render();
+    toast('Eintrag gelöscht', 'Rückgängig', () => { weights[key] = old; saveWeights(); render(); });
+  });
 }
 
 /* ---------- Einstellungen ---------- */
@@ -959,11 +1114,14 @@ document.addEventListener('click', e => {
     case 'reset':
       askConfirm('Alle Daten löschen?', 'Tagebuch, Produkte und Einstellungen auf diesem Gerät werden gelöscht.', 'Alles löschen').then(ok => {
         if (!ok) return;
-        ['kt_settings', 'kt_log', 'kt_products', 'kt_recent', 'kt_pending'].forEach(k => { try { localStorage.removeItem(k); } catch {} });
-        settings = { ...DEFAULT_SETTINGS }; log = {}; products = {}; recent = []; pending = new Set();
+        ['kt_settings', 'kt_log', 'kt_products', 'kt_recent', 'kt_pending', 'kt_weight'].forEach(k => { try { localStorage.removeItem(k); } catch {} });
+        settings = { ...DEFAULT_SETTINGS }; log = {}; products = {}; recent = []; pending = new Set(); weights = {};
         render(); toast('Alle Daten gelöscht');
       });
       break;
+    case 'weight-add': openWeightSheet(); break;
+    case 'weight-edit': openWeightSheet(el.dataset.key); break;
+    case 'weight-range': state.wRange = el.dataset.range; state.wSel = null; render(); break;
     case 'battle-start': battleStart(); break;
     case 'battle-share': shareInvite(); break;
     case 'battle-refresh': pullBattle().then(() => toast(battle.error || 'Aktualisiert')); break;
@@ -1029,7 +1187,7 @@ window.addEventListener('online', () => pushBattle());
 
 /* ================= Backup ================= */
 function exportData() {
-  const data = { app: 'kalorien-tracker', version: 2, exported: new Date().toISOString(), settings, log, products, recent, battle: { team: battle.team, member: battle.member } };
+  const data = { app: 'kalorien-tracker', version: 2, exported: new Date().toISOString(), settings, log, products, recent, weights, battle: { team: battle.team, member: battle.member } };
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
   a.download = `kalorien-backup-${todayKey()}.json`;
@@ -1043,6 +1201,7 @@ async function importData(file) {
     if (!(await askConfirm('Backup importieren?', 'Die aktuellen Daten auf diesem Gerät werden ersetzt.', 'Importieren'))) return;
     settings = { ...DEFAULT_SETTINGS, ...data.settings };
     log = data.log || {}; products = data.products || {}; recent = data.recent || [];
+    if (data.weights) { weights = data.weights; saveWeights(); }
     if (data.battle?.member) { battle.member = data.battle.member; battle.team = data.battle.team || ''; saveBattle(); }
     saveSettings(); saveLog(); saveProducts(); saveRecent();
     render(); toast('Backup importiert');

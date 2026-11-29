@@ -1,6 +1,6 @@
 -- Kalorien-Battle: einmal im Supabase "SQL Editor" ausführen.
 -- Die Tabelle ist direkt nicht erreichbar; Zugriff nur über die zwei Funktionen
--- und nur mit dem geheimen Battle-Code. Pro Battle maximal zwei Teilnehmer.
+-- und nur mit dem geheimen Battle-Code. Pro Battle maximal fünf Teilnehmer.
 
 create table if not exists public.battle_days (
   team       text not null,
@@ -28,7 +28,7 @@ begin
     raise exception 'invalid days';
   end if;
   if not exists (select 1 from battle_days where team = p_team and member = p_member)
-     and (select count(distinct member) from battle_days where team = p_team) >= 2 then
+     and (select count(distinct member) from battle_days where team = p_team) >= 5 then
     raise exception 'team full';
   end if;
   insert into battle_days (team, member, name, day, kcal, protein, carbs, fat, goal, updated_at)
