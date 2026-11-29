@@ -1,5 +1,5 @@
 // Service Worker: App-Shell offline verfügbar machen, Produktbilder zwischenspeichern.
-const VERSION = 'v2.2.0';
+const VERSION = 'v2.2.1';
 const SHELL = `kalorien-shell-${VERSION}`;
 const IMAGES = 'kalorien-images';
 const ASSETS = [
@@ -28,7 +28,8 @@ self.addEventListener('fetch', e => {
   // Eigene Dateien: zuerst aus dem Netz (damit Updates sofort ankommen), offline aus dem Cache
   if (url.origin === location.origin) {
     e.respondWith(
-      fetch(req).then(res => {
+      // no-cache: immer beim Server nachfragen (sonst hält der Browser alte Dateien bis zu 10 Min.)
+      fetch(url.href, { cache: 'no-cache', credentials: 'same-origin' }).then(res => {
         if (res.ok) { const copy = res.clone(); caches.open(SHELL).then(c => c.put(req, copy)); }
         return res;
       }).catch(async () => {

@@ -2,7 +2,7 @@ import { FOODS } from './foods.js';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
 /* ================= Grundlagen ================= */
-const APP_VERSION = '2.2.0';
+const APP_VERSION = '2.2.1';
 const MEALS = [
   { id: 'breakfast', label: 'Frühstück', short: 'Frühstück' },
   { id: 'lunch', label: 'Mittagessen', short: 'Mittag' },
@@ -1059,5 +1059,5 @@ render();
 if (state.view === 'battle') pullBattle(); else pushBattle();
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {}));
 }
