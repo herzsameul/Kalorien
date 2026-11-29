@@ -1,0 +1,61 @@
+// Service Worker: App-Shell offline verfügbar machen, Produktbilder zwischenspeichern.
+const VERSION = 'v2.0.0';
+const SHELL = `kalorien-shell-${VERSION}`;
+const IMAGES = 'kalorien-images';
+const ASSETS = [
+  './', 'index.html', 'styles.css', 'app.js', 'foods.js', 'config.js', 'manifest.webmanifest',
+  'lib/html5-qrcode.min.js',
+  'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
+];
+
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(SHELL).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', e => {
+  e.waitUntil(
+    caches.keys()
+      .then(keys => Promise.all(keys.filter(k => k.startsWith('kalorien-shell-') && k !== SHELL).map(k => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', e => {
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+
+  // Eigene Dateien: Cache zuerst, im Hintergrund aktualisieren
+  if (url.origin === location.origin) {
+    e.respondWith(
+      caches.open(SHELL).then(async cache => {
+        const cached = await cache.match(req, { ignoreSearch: true }) ||
+          (req.mode === 'navigate' ? await cache.match('index.html') : undefined);
+        const network = fetch(req).then(res => {
+          if (res.ok) cache.put(req, res.clone());
+          return res;
+        }).catch(() => cached);
+        return cached || network;
+      })
+    );
+    return;
+  }
+
+  // Produktbilder von Open Food Facts zwischenspeichern
+  if (/(^|\.)openfoodfacts\.org$/.test(url.hostname) && url.pathname.startsWith('/images/')) {
+    e.respondWith(
+      caches.open(IMAGES).then(async cache => {
+        const cached = await cache.match(req);
+        if (cached) return cached;
+        try {
+          const res = await fetch(req);
+          if (res.ok || res.type === 'opaque') cache.put(req, res.clone());
+          return res;
+        } catch {
+          return Response.error();
+        }
+      })
+    );
+  }
+  // API-Aufrufe gehen direkt ans Netz (die App behandelt Offline-Fälle selbst)
+});
