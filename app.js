@@ -3,7 +3,7 @@ import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { parseMeal } from './voice.js';
 
 /* ================= Grundlagen ================= */
-const APP_VERSION = '3.1.1';
+const APP_VERSION = '3.2.0';
 const MEALS = [
   { id: 'breakfast', label: 'Frühstück', short: 'Frühstück' },
   { id: 'lunch', label: 'Mittagessen', short: 'Mittag' },
@@ -97,15 +97,40 @@ function render() {
     // Tab-Wechsel: leicht in Richtung des neuen Tabs gleiten und einblenden
     const dir = lastView ? Math.sign(TABS.indexOf(state.view) - TABS.indexOf(lastView)) : 0;
     v.style.setProperty('--dir', dir);
+    [...v.children].forEach((c, i) => c.style.setProperty('--i', Math.min(i, 8)));
     v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter');
+    clearTimeout(render.t); render.t = setTimeout(() => v.classList.remove('enter'), 900); // danach ohne Einblenden neu zeichnen
     lastView = state.view;
+    moveTabIndicator();
   }
+  v.querySelectorAll('[data-count]').forEach(countUp);
   // Ring und Balken animiert auf ihren Zielwert bringen
   requestAnimationFrame(() => requestAnimationFrame(() => {
     v.querySelectorAll('[data-dash]').forEach(c => { c.style.strokeDashoffset = c.dataset.dash; });
     v.querySelectorAll('[data-scale]').forEach(b => { b.style.transform = `scaleX(${b.dataset.scale})`; });
   }));
 }
+// Zahl weich von alt nach neu zählen
+function countUp(el) {
+  const to = +el.dataset.count, from = +el.dataset.from;
+  if (!Number.isFinite(from) || from === to || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const t0 = performance.now(), dur = 450;
+  const step = now => {
+    const p = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - p, 3);
+    el.textContent = fmt(from + (to - from) * e);
+    if (p < 1 && el.isConnected) requestAnimationFrame(step);
+  };
+  el.textContent = fmt(from);
+  requestAnimationFrame(step);
+}
+// Leuchtender Balken unter dem aktiven Tab gleitet mit
+function moveTabIndicator() {
+  const bar = $('.tabbar');
+  let ind = bar.querySelector('.tab-ind');
+  if (!ind) { ind = document.createElement('span'); ind.className = 'tab-ind'; bar.prepend(ind); }
+  ind.style.transform = `translateX(${TABS.indexOf(state.view) * 100}%)`;
+}
+
 function go(view, opts = {}) {
   state.view = view; Object.assign(state, opts); render(); $('#view').scrollTop = 0;
   if (view === 'battle') pullBattle();
@@ -125,7 +150,8 @@ const ICON = {
 
 /* ---------- Alltag (Tagesübersicht) ---------- */
 // Merkt sich die zuletzt gezeigten Werte, damit Ring und Balken vom alten zum neuen Stand animieren
-const anim = { key: '', ring: 0, bars: [0, 0, 0] };
+const anim = { key: '', ring: 0, bars: [0, 0, 0], prevRest: 0, prevEaten: 0 };
+let lastAddedId = null;
 
 function amountText(e) {
   if (e.unit === 'piece' && e.pieceG) {
@@ -148,7 +174,7 @@ function viewDiary() {
   const macros = [['c', 'Kohlenhydrate', t.c, settings.carbs], ['p', 'Protein', t.p, settings.protein], ['f', 'Fett', t.f, settings.fat]];
   const barTo = macros.map(m => clamp(m[2] / (m[3] || 1), 0, 1));
   const ringFrom = same ? anim.ring : 0, barFrom = same ? anim.bars : [0, 0, 0];
-  anim.key = state.date; anim.ring = pct; anim.bars = barTo;
+  anim.key = state.date; anim.ring = pct; anim.bars = barTo; anim.prevRest = Math.round(Math.abs(rest)); anim.prevEaten = Math.round(t.kcal);
   const isToday = state.date === todayKey();
 
   const meals = MEALS.map(m => {
@@ -158,7 +184,7 @@ function viewDiary() {
         <div><h2>${m.label}</h2><small class="num">${list.length ? fmt(totals(list).kcal) + ' kcal' : 'Noch nichts eingetragen'}</small></div>
         <button class="plus-btn" data-action="add-to-meal" data-meal="${m.id}" aria-label="Zu ${m.label} hinzufügen">${ICON.plus}</button>
       </div>
-      ${list.length ? `<ul class="rows">${list.map(e => `<li><button class="row" data-action="edit-entry" data-id="${e.id}">
+      ${list.length ? `<ul class="rows">${list.map(e => `<li class="${e.id === lastAddedId ? 'new' : ''}"><button class="row" data-action="edit-entry" data-id="${e.id}">
           <span class="main"><b>${esc(e.name)}</b><small class="num">${amountText(e)}</small></span>
           <span class="val num">${fmt(calc(e, e.grams).kcal)} <small>kcal</small></span>
         </button></li>`).join('')}</ul>` : ''}
@@ -180,12 +206,12 @@ function viewDiary() {
     <div class="ring">
       <svg viewBox="0 0 200 200" aria-hidden="true">
         <circle class="bg" cx="100" cy="100" r="${R}" fill="none" stroke-width="16"/>
-        <circle class="fg ${over ? 'over' : ''}" cx="100" cy="100" r="${R}" fill="none" stroke-width="16" stroke-linecap="round"
+        <circle class="fg ${over ? 'over' : ''} ${t.kcal >= goal * 0.95 && t.kcal <= goal * 1.05 ? 'goal' : ''}" cx="100" cy="100" r="${R}" fill="none" stroke-width="16" stroke-linecap="round"
           stroke-dasharray="${C}" style="stroke-dashoffset:${C * (1 - ringFrom)}" data-dash="${C * (1 - pct)}"/>
       </svg>
-      <div class="ring-center"><b class="num ${over ? 'over' : ''}">${fmt(Math.abs(rest))}</b><span>${over ? 'kcal zu viel' : 'kcal übrig'}</span></div>
+      <div class="ring-center"><b class="num ${over ? 'over' : ''}" data-count="${Math.round(Math.abs(rest))}" data-from="${same ? anim.prevRest : goal}">${fmt(Math.abs(rest))}</b><span>${over ? 'kcal zu viel' : 'kcal übrig'}</span></div>
     </div>
-    <div class="ring-meta num"><span><b>${fmt(t.kcal)}</b> gegessen</span><span><b>${fmt(goal)}</b> Ziel</span></div>
+    <div class="ring-meta num"><span><b data-count="${Math.round(t.kcal)}" data-from="${same ? anim.prevEaten : 0}">${fmt(t.kcal)}</b> gegessen</span><span><b>${fmt(goal)}</b> Ziel</span></div>
     <div class="macros">
       ${macros.map((m, i) => `<div class="macro">
         <div class="lbl"><span>${m[1]}</span><span class="num"><b>${fmt(m[2])}</b> / ${fmt(m[3])} g</span></div>
@@ -232,24 +258,50 @@ function foodRow(food) {
 const onlineCache = new Map();
 const tempFoods = new Map();
 
-function searchLocal(q) {
-  const words = norm(q).split(/\s+/).filter(Boolean);
-  if (!words.length) return [];
-  const scored = [];
-  for (const f of [...Object.values(products), ...FOODS]) {
-    const hay = norm(`${f.name} ${f.brand || ''} ${f.keywords || ''}`);
-    if (!words.every(w => hay.includes(w))) continue;
-    const n = norm(f.name);
-    let s = 0;
-    if (n === words.join(' ')) s += 100;
-    if (n.startsWith(words[0])) s += 50;
-    if (n.split(/[\s,()/-]+/).some(x => x.startsWith(words[0]))) s += 20;
-    if (f.source !== 'local') s += 10;
-    if (recent.includes(f.id)) s += 15;
-    s -= n.length * 0.2;
-    scored.push([s, f]);
+// Lokale Suche: findet auch Wortteile („schinkenbaguette“ → „Schinken-Baguette“), Mehrzahl und kleine Tippfehler
+const compact = s => s.replace(/[\s,()/.%-]+/g, '');
+const stem = w => w.replace(/(en|er|n|e|s)$/, '');
+function lev1(a, b) { // höchstens ein Tippfehler?
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0, j = 0, d = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++d > 1) return false;
+    if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; }
   }
-  return scored.sort((a, b) => b[0] - a[0]).slice(0, 25).map(x => x[1]);
+  return d + (a.length - i) + (b.length - j) <= 1;
+}
+function searchLocal(q, { fuzzy = true } = {}) {
+  const words = norm(q).replace(/-/g, ' ').split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const qc = compact(norm(q));
+  const exact = [], loose = [];
+  for (const f of [...Object.values(products), ...FOODS]) {
+    const hay = norm(`${f.name} ${f.brand || ''} ${f.keywords || ''}`).replace(/-/g, ' ');
+    const hc = compact(hay);
+    const toks = hay.split(/\s+/);
+    const n = norm(f.name);
+    const hit = w => hay.includes(w) || hc.includes(w) || (w.length > 4 && hay.includes(stem(w))) || (w.length >= 5 && toks.some(t => t.length >= 5 && lev1(t, w)));
+    if (words.every(hit)) {
+      let s = 0;
+      if (n === words.join(' ')) s += 100;
+      if (n.startsWith(words[0])) s += 50;
+      if (n.split(/[\s,()/-]+/).some(x => x.startsWith(words[0]))) s += 20;
+      if (f.source !== 'local') s += 10;
+      if (recent.includes(f.id)) s += 15;
+      s -= n.length * 0.2;
+      exact.push([s, f]);
+    } else if (fuzzy && qc.length >= 5) {
+      // Zusammengesetzte Wörter: wie viel vom Namen steckt in der Suche?
+      const parts = n.split(/[\s,()/.%-]+/).filter(t => t.length >= 4);
+      const got = parts.filter(t => qc.includes(t) || qc.includes(stem(t)));
+      const cover = got.reduce((s, t) => s + t.length, 0);
+      if (got.length && cover >= 5) loose.push([cover * 2 + got.length * 5 - n.length * 0.3, f]);
+    }
+  }
+  const out = exact.sort((a, b) => b[0] - a[0]).slice(0, 30).map(x => x[1]);
+  if (out.length < 6) out.push(...loose.sort((a, b) => b[0] - a[0]).slice(0, 12 - out.length).map(x => x[1]).filter(f => !out.includes(f)));
+  return out;
 }
 
 function renderResults() {
@@ -283,19 +335,31 @@ async function searchOnline(q) {
   onlineAbort?.abort();
   const ctrl = onlineAbort = new AbortController();
   if (!navigator.onLine) { showOnline(q, null, 'Offline – keine Online-Suche möglich.'); return; }
-  const url = `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=25&sort_by=unique_scans_n&fields=${OFF_FIELDS}`;
   const timer = setTimeout(() => ctrl.abort(), 15000);
-  try {
-    const r = await fetch(url, { signal: ctrl.signal });
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    const j = await r.json();
-    const foods = (j.products || []).map(p => parseOff(p, p.code)).filter(f => f && f.kcal != null && f.name);
+  const enc = encodeURIComponent(q);
+  const sources = [
+    // neue, schnelle Suche von Open Food Facts
+    fetch(`https://search.openfoodfacts.org/search?q=${enc}&page_size=40&langs=de&fields=${OFF_FIELDS}`, { signal: ctrl.signal })
+      .then(r => r.ok ? r.json() : Promise.reject()).then(j => j.hits || []),
+    // klassische Suche als Ergänzung
+    fetch(`https://world.openfoodfacts.org/cgi/search.pl?search_terms=${enc}&search_simple=1&action=process&json=1&page_size=40&sort_by=unique_scans_n&fields=${OFF_FIELDS}`, { signal: ctrl.signal })
+      .then(r => r.ok ? r.json() : Promise.reject()).then(j => j.products || []),
+  ];
+  const seen = new Map();
+  let anyOk = false, pendingN = sources.length;
+  const add = list => {
+    for (const p of list) {
+      const f = parseOff(p, p.code);
+      if (f && f.kcal != null && f.name && f.barcode && !seen.has(f.barcode)) seen.set(f.barcode, f);
+    }
+    const foods = [...seen.values()].slice(0, 50);
     onlineCache.set(q, foods);
     showOnline(q, foods);
-  } catch {
-    if (onlineAbort !== ctrl) return;
-    showOnline(q, null, 'Online-Suche gerade nicht erreichbar.');
-  } finally { clearTimeout(timer); }
+  };
+  await Promise.all(sources.map(p => p.then(list => { anyOk = true; add(list); }).catch(() => {}).finally(() => { pendingN--; })));
+  clearTimeout(timer);
+  if (onlineAbort !== ctrl) return;
+  if (!anyOk) { onlineCache.delete(q); showOnline(q, null, 'Online-Suche gerade nicht erreichbar.'); }
 }
 function showOnline(q, foods, error) {
   if (!$('#results') || state.query.trim() !== q) return;
@@ -337,7 +401,7 @@ function parseOff(p, code) {
   return {
     id: 'off:' + code, source: 'off', barcode: String(code || ''),
     name: (p.product_name_de || p.product_name || p.generic_name_de || '').trim() || `Produkt ${code}`,
-    brand: (p.brands || '').split(',')[0].trim(),
+    brand: (Array.isArray(p.brands) ? p.brands.join(',') : String(p.brands || '')).split(',')[0].trim(),
     image: p.image_front_small_url || p.image_front_url || '',
     kcal: kcal == null ? null : Math.round(kcal * 10) / 10,
     p: num(n.proteins_100g) ?? 0, c: num(n.carbohydrates_100g) ?? 0, f: num(n.fat_100g) ?? 0,
@@ -579,8 +643,8 @@ const daysBetween = (a, b) => Math.round((keyToDate(b) - keyToDate(a)) / 8640000
 
 function viewWeight() {
   const all = sortedWeights();
-  const head = `<header class="page-head"><h1>Gewicht</h1></header>`;
-  const fab = `<button class="fab" data-action="weight-add" aria-label="Gewicht eintragen">${ICON.plus}</button>`;
+  const head = `<header class="page-head row-head"><h1>Gewicht</h1><button class="plus-btn lg" data-action="weight-add" aria-label="Gewicht eintragen">${ICON.plus}</button></header>`;
+  const fab = '';
   if (!all.length) return head + `<section class="card w-empty">
       <p>Trag dein Gewicht regelmäßig ein, am besten morgens vor dem Frühstück. Hier siehst du dann deinen Verlauf.</p>
       <button class="btn primary block" data-action="weight-add">Gewicht eintragen</button>
@@ -979,8 +1043,11 @@ function openFoodSheet(food, { entry = null, fromAdd = false, preset = null, onD
 }
 
 function addEntry(food, grams, meal, unitInfo, dayKey = state.date) {
+  const id = uid();
+  lastAddedId = id;
+  setTimeout(() => { if (lastAddedId === id) lastAddedId = null; }, 1500);
   (log[dayKey] ||= []).push({
-    id: uid(), foodId: food.id, name: food.name, brand: food.brand || '', image: food.image || '',
+    id, foodId: food.id, name: food.name, brand: food.brand || '', image: food.image || '',
     kcal: food.kcal, p: food.p || 0, c: food.c || 0, f: food.f || 0, portions: food.portions || [],
     grams: Math.round(grams * 10) / 10, meal, ts: Date.now(), ...unitInfo,
   });
@@ -990,6 +1057,8 @@ function addEntry(food, grams, meal, unitInfo, dayKey = state.date) {
 }
 
 function deleteEntry(k, id) {
+  const li = document.querySelector(`[data-action="edit-entry"][data-id="${id}"]`)?.closest('li');
+  if (li && !li.classList.contains('out')) { li.classList.add('out'); setTimeout(() => deleteEntry(k, id), 240); return; }
   const list = dayEntries(k);
   const idx = list.findIndex(e => e.id === id);
   if (idx < 0) return;
@@ -1055,16 +1124,26 @@ function openVoice(prefill = '') {
       <button class="icon-btn" data-action="close-sheet" aria-label="Schließen">${ICON.close}</button>
     </div>
     <button class="voice-orb" id="v-orb" aria-label="Aufnahme starten">${ICON.mic}</button>
-    <p class="center muted small" id="v-status">${SR ? 'Antippen und sprechen' : 'Tippe ins Feld und nutze das Mikrofon 🎤 deiner Tastatur'}</p>
-    <textarea id="v-text" rows="3" placeholder="Was hast du gegessen?">${esc(prefill)}</textarea>
+    <p class="center muted small" id="v-status">${SR ? 'Antippen und sprechen' : ''}</p>
+    <div class="v-help" id="v-help" ${SR ? 'hidden' : ''}>
+      <b>So geht's per Tastatur-Mikrofon:</b>
+      <ol><li>Unten ins Feld tippen</li><li>Auf der Tastatur das Mikrofon 🎤 antippen und sprechen</li><li>Auf „Erkennen“ tippen</li></ol>
+      <small>Kein Mikrofon auf der Tastatur? iPhone-Einstellungen → Allgemein → Tastatur → „Diktierfunktion“ einschalten.</small>
+    </div>
+    <textarea id="v-text" rows="3" placeholder="z. B. zwei Eier und eine Scheibe Toast">${esc(prefill)}</textarea>
     <div class="actions"><button class="btn primary" id="v-go">Erkennen</button></div>`, { onClose: stopRec });
   const orb = sheet.querySelector('#v-orb'), status = sheet.querySelector('#v-status'), ta = sheet.querySelector('#v-text');
-  const fallback = msg => { stopRec(); orb.classList.remove('live'); status.textContent = msg; setTimeout(() => ta.focus(), 50); };
+  const help = sheet.querySelector('#v-help');
+  const fallback = msg => { stopRec(); orb.classList.remove('live'); status.textContent = msg; help.hidden = false; };
   const start = () => {
-    if (!SR) { fallback('Tippe ins Feld und nutze das Mikrofon 🎤 deiner Tastatur'); return; }
+    if (!SR) { fallback(''); ta.focus(); return; }
     stopRec(); aborted = false;
     try {
       rec = new SR();
+      let started = false;
+      rec.onstart = rec.onaudiostart = () => { started = true; };
+      // Bleibt die Erkennung stumm (bei iPhone-Homescreen-Apps häufig), nach 3 s auf die Tastatur ausweichen
+      setTimeout(() => { if (!started && rec && !aborted) fallback('Spracherkennung reagiert nicht – nutze das Tastatur-Mikrofon'); }, 3000);
       rec.lang = 'de-DE'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
       finalText = '';
       rec.onresult = ev => {
@@ -1076,15 +1155,17 @@ function openVoice(prefill = '') {
         ta.value = (finalText + ' ' + interim).trim();
       };
       rec.onerror = ev => {
+        if (ev.error === 'aborted') return;
+        if (ev.error === 'no-speech') { stopRec(); orb.classList.remove('live'); status.textContent = 'Nichts gehört – nochmal antippen'; return; }
         const blocked = /not-allowed|service-not-allowed/.test(ev.error);
-        fallback(blocked ? 'Spracherkennung hier gesperrt – nutze das Mikrofon 🎤 der Tastatur' : ev.error === 'no-speech' ? 'Nichts gehört – nochmal antippen' : 'Spracherkennung nicht verfügbar – nutze das Mikrofon 🎤 der Tastatur');
+        fallback(blocked ? 'Mikrofon für die App nicht erlaubt – nutze das Tastatur-Mikrofon' : 'Spracherkennung nicht verfügbar – nutze das Tastatur-Mikrofon');
       };
       rec.onend = () => {
         orb.classList.remove('live');
         rec = null;
         if (aborted) return;
         if (ta.value.trim()) { status.textContent = 'Erkannt – prüfen und weiter'; analyze(); }
-        else if (!/gesperrt|verfügbar|Nichts/.test(status.textContent)) status.textContent = 'Antippen und sprechen';
+        else if (help.hidden && !/Nichts/.test(status.textContent)) status.textContent = 'Antippen und sprechen';
       };
       rec.start();
       orb.classList.add('live'); status.textContent = 'Ich höre zu …';
@@ -1100,7 +1181,8 @@ function openVoice(prefill = '') {
   };
   orb.addEventListener('click', () => (rec ? stopRec() : start()));
   sheet.querySelector('#v-go').addEventListener('click', analyze);
-  if (SR && !prefill) setTimeout(start, 350);
+  // Direkt im Antippen starten – iPhones erlauben Aufnahmen nur unmittelbar nach einer Berührung
+  if (SR && !prefill) start();
 }
 
 function openVoicePreview(text, items, meal) {
@@ -1375,7 +1457,7 @@ function toast(text, actionLabel, action) {
 function flashSuccess(text = 'Gespeichert') {
   const el = document.createElement('div');
   el.className = 'flash';
-  el.innerHTML = `<div class="flash-badge"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-16"/></svg><span>${esc(text)}</span></div>`;
+  el.innerHTML = `<div class="flash-badge"><div class="sparks">${Array.from({ length: 12 }, (_, i) => `<i style="--a:${i * 30}deg;--c:${['var(--orange)', 'var(--green)', '#ffd60a'][i % 3]}"></i>`).join('')}</div><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-16"/></svg><span>${esc(text)}</span></div>`;
   document.body.appendChild(el);
   navigator.vibrate?.(20);
   setTimeout(() => el.remove(), 1100);

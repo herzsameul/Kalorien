@@ -68,7 +68,10 @@ svg { display: block; }
 }
 .view > * { max-width: 560px; margin-left: auto; margin-right: auto; }
 .view.enter { animation: viewIn .3s var(--ease) both; }
-@keyframes viewIn { from { opacity: 0; transform: translate3d(calc(var(--dir, 0) * 18px), 6px, 0); } }
+@keyframes viewIn { from { opacity: 0; transform: translate3d(calc(var(--dir, 0) * 24px), 0, 0); } }
+/* Karten erscheinen nacheinander */
+.view.enter > * { animation: cardIn .5s var(--spring) both; animation-delay: calc(var(--i, 0) * 45ms); }
+@keyframes cardIn { from { opacity: 0; transform: translate3d(0, 18px, 0) scale(.98); } }
 
 /* ---------- Kopf ---------- */
 .page-head { margin: 6px 0 16px; }
@@ -115,7 +118,10 @@ svg { display: block; }
 .meal-head small { color: var(--text-2); font-size: 14px; }
 .plus-btn { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--orange); color: var(--orange-ink); flex: none; transition: transform .15s; }
 .plus-btn svg { width: 22px; height: 22px; stroke-width: 2.8; }
-.plus-btn:active { transform: scale(.9); }
+.plus-btn:active { transform: scale(.88) rotate(90deg); }
+.plus-btn { transition: transform .25s var(--spring); }
+.plus-btn.lg { width: 46px; height: 46px; box-shadow: 0 6px 18px rgba(255, 149, 0, .3); }
+.plus-btn.lg svg { width: 24px; height: 24px; }
 .rows { list-style: none; margin: 0; padding: 0; }
 .row { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 12px 0; border-top: 1px solid var(--line); }
 .row:active { opacity: .6; }
@@ -378,3 +384,46 @@ svg { display: block; }
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
 .stack { display: grid; gap: 10px; }
+
+.v-help { background: var(--card-2); border-radius: 14px; padding: 12px 14px; margin-top: 10px; font-size: 14px; color: var(--text-2); }
+.v-help b { color: var(--text); }
+.v-help ol { margin: 6px 0; padding-left: 20px; color: var(--text); line-height: 1.5; }
+.v-help small { font-size: 12px; }
+
+/* ---------- Zusätzliche Animationen ---------- */
+.ring .fg.goal { animation: glow 2.4s ease-in-out infinite; }
+@keyframes glow { 50% { opacity: .75; } }
+.rows li.new { animation: rowIn .55s var(--spring) both; border-radius: 12px; }
+.rows li.new .row { animation: rowGlow 1.4s ease-out both; }
+@keyframes rowIn { from { opacity: 0; transform: translate3d(-16px, 0, 0); } }
+@keyframes rowGlow { 0%, 30% { background: var(--orange-soft); } 100% { background: transparent; } }
+.rows li.out { animation: rowOut .24s var(--ease) forwards; }
+@keyframes rowOut { to { opacity: 0; transform: translate3d(40px, 0, 0); } }
+/* Fenster-Inhalt baut sich kurz nacheinander auf */
+.sheet-root.show .sheet > * { animation: sheetItem .4s var(--ease) both; }
+.sheet-root.show .sheet > *:nth-child(2) { animation-delay: .03s; } .sheet-root.show .sheet > *:nth-child(3) { animation-delay: .06s; }
+.sheet-root.show .sheet > *:nth-child(4) { animation-delay: .09s; } .sheet-root.show .sheet > *:nth-child(5) { animation-delay: .12s; }
+.sheet-root.show .sheet > *:nth-child(n+6) { animation-delay: .15s; }
+@keyframes sheetItem { from { opacity: 0; transform: translate3d(0, 10px, 0); } }
+/* Tab-Anzeiger */
+.tabbar { position: absolute; }
+.tab-ind { position: absolute; top: 0; left: 0; width: 25%; height: 3px; display: flex; justify-content: center; transition: transform .45s var(--spring); pointer-events: none; }
+.tab-ind::after { content: ""; width: 28px; height: 3px; border-radius: 0 0 3px 3px; background: #fff; box-shadow: 0 0 12px rgba(255, 255, 255, .6); }
+/* Gewinner-Karte glänzt */
+.winner-banner { position: relative; overflow: hidden; }
+.winner-banner::after { content: ""; position: absolute; top: 0; bottom: 0; left: -60%; width: 40%; background: linear-gradient(100deg, transparent, rgba(255, 214, 10, .14), transparent); animation: shine 3.2s ease-in-out infinite; }
+@keyframes shine { 0% { transform: translateX(0); } 60%, 100% { transform: translateX(400%); } }
+.winner-banner .trophy { animation: trophy 2.8s ease-in-out infinite; }
+@keyframes trophy { 0%, 100% { transform: rotate(0); } 8% { transform: rotate(-12deg) scale(1.1); } 16% { transform: rotate(10deg); } 24% { transform: rotate(0); } }
+/* Funken beim Speichern */
+.flash-badge { position: relative; }
+.sparks { position: absolute; left: 50%; top: 50px; width: 0; height: 0; }
+.sparks i { position: absolute; width: 7px; height: 7px; margin: -3.5px; border-radius: 50%; background: var(--c); opacity: 0; animation: spark .7s .08s var(--ease) both; }
+@keyframes spark { 0% { opacity: 1; transform: rotate(var(--a)) translateY(0) scale(1); } 100% { opacity: 0; transform: rotate(var(--a)) translateY(-70px) scale(.4); } }
+/* Podest-Avatare springen kurz */
+.pod .avatar { animation: pop .5s var(--spring) both; }
+.pod-1 .avatar { animation-delay: .25s; } .pod-2 .avatar { animation-delay: .15s; } .pod-3 .avatar { animation-delay: .35s; }
+@keyframes pop { from { opacity: 0; transform: scale(.4); } }
+/* Antippen von Karten-Zeilen */
+.row, .prow { transition: transform .15s var(--ease), opacity .15s; }
+.row:active, .prow:active { transform: scale(.985); }
