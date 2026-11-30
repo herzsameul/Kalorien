@@ -3,7 +3,7 @@ import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { parseMeal } from './voice.js';
 
 /* ================= Grundlagen ================= */
-const APP_VERSION = '3.0.0';
+const APP_VERSION = '3.1.0';
 const MEALS = [
   { id: 'breakfast', label: 'Frühstück', short: 'Frühstück' },
   { id: 'lunch', label: 'Mittagessen', short: 'Mittag' },
@@ -308,6 +308,21 @@ function showOnline(q, foods, error) {
 }
 
 /* ---------- Open Food Facts ---------- */
+// Erkennt zählbare Portionsangaben („1 Scheibe (37 g)“, „1 Riegel“ …). Reines „Portion 40 g“ bleibt Gramm.
+const PIECE_WORDS = [
+  [/scheibe|slice|toast/i, 'Scheibe', 'Scheiben'], [/riegel|\bbar\b/i, 'Riegel', 'Riegel'], [/becher|\bcup\b|\bpot\b/i, 'Becher', 'Becher'],
+  [/brötchen|\broll\b/i, 'Brötchen', 'Brötchen'], [/keks|biscuit|cookie/i, 'Keks', 'Kekse'], [/flasche|bottle/i, 'Flasche', 'Flaschen'],
+  [/\bdose\b|\bcan\b/i, 'Dose', 'Dosen'], [/\bglas\b|glass/i, 'Glas', 'Gläser'], [/packung|päckchen|beutel|tüte|\bpack\b/i, 'Packung', 'Packungen'],
+  [/tafel/i, 'Tafel', 'Tafeln'], [/kugel|scoop/i, 'Kugel', 'Kugeln'], [/wrap|tortilla/i, 'Wrap', 'Wraps'], [/\beier?\b|\beggs?\b/i, 'Ei', 'Eier'],
+  [/waffel/i, 'Waffel', 'Waffeln'], [/croissant/i, 'Croissant', 'Croissants'], [/muffin/i, 'Muffin', 'Muffins'], [/würstchen|wiener/i, 'Würstchen', 'Würstchen'],
+  [/pizza/i, 'Pizza', 'Pizzen'], [/burger/i, 'Burger', 'Burger'], [/stück|\bstk\b|piece|\bpcs?\b/i, 'Stück', 'Stück'],
+];
+function servingPiece(text) {
+  const t = String(text || '');
+  for (const [re, one, many] of PIECE_WORDS) if (re.test(t)) return { pieceName: one, pieceNamePl: many, countable: true };
+  return { pieceName: 'Portion', pieceNamePl: 'Portionen', countable: false };
+}
+
 function parseOff(p, code) {
   if (!p) return null;
   const n = p.nutriments || {};
@@ -327,8 +342,11 @@ function parseOff(p, code) {
     kcal: kcal == null ? null : Math.round(kcal * 10) / 10,
     p: num(n.proteins_100g) ?? 0, c: num(n.carbohydrates_100g) ?? 0, f: num(n.fat_100g) ?? 0,
     portions,
-    unit: 'gram',
-    ...(sq > 0 ? { pieceG: Math.round(sq * 10) / 10, pieceName: 'Portion', pieceNamePl: 'Portionen' } : {}),
+    ...(() => {
+      if (!(sq > 0)) return { unit: 'gram' };
+      const sp = servingPiece(p.serving_size);
+      return { unit: sp.countable ? 'piece' : 'gram', pieceG: Math.round(sq * 10) / 10, pieceName: sp.pieceName, pieceNamePl: sp.pieceNamePl };
+    })(),
   };
 }
 async function fetchBarcode(code) {
@@ -859,7 +877,7 @@ function defaultAmount(food) {
     const pg = food.portions?.[0]?.g || 100;
     return { mode: 'gram', grams: pg >= 50 ? 100 : pg };
   }
-  if (food.source === 'custom' && food.pieceG) return { mode: 'piece', grams: food.pieceG };
+  if (food.pieceG && (food.source === 'custom' || food.unit === 'piece')) return { mode: 'piece', grams: food.pieceG };
   return { mode: 'gram', grams: 100 };
 }
 
@@ -868,10 +886,9 @@ function openFoodSheet(food, { entry = null, fromAdd = false, preset = null, onD
   const dayKey = entry ? entry.date : state.date;
   const pieceG = food.pieceG || 0;
   const pName = food.pieceName || 'Stück', pNamePl = food.pieceNamePl || pName;
-  const init = entry ? { mode: entry.unit === 'piece' && pieceG ? 'piece' : 'gram', grams: entry.grams } : preset || defaultAmount(food);
+  const init = entry ? { mode: (entry.unit === 'piece' || (!entry.unit && food.baseUnit === 'piece')) && pieceG ? 'piece' : 'gram', grams: entry.grams } : preset || defaultAmount(food);
   let mode = init.mode === 'piece' && pieceG ? 'piece' : 'gram';
   let grams = init.grams;
-  const toVal = () => mode === 'piece' ? grams / pieceG : grams;
 
   const sheet = openSheet(`
     <div class="sheet-top">
@@ -902,14 +919,14 @@ function openFoodSheet(food, { entry = null, fromAdd = false, preset = null, onD
 
   const input = sheet.querySelector('#qty');
   const saveBtn = sheet.querySelector('#save-btn');
-  const show = () => { input.value = mode === 'piece' ? fmtQty(toVal()) : plainG(grams); };
+  const show = () => { input.value = plainG(grams); };
+  const countText = g => { const n = g / pieceG; return `${fmtQty(n)} ${Math.abs(n - 1) < 1e-9 ? pName : pNamePl}`; };
   const update = () => {
     const v = parseNum(input.value.trim() || input.placeholder);
     const ok = v > 0;
-    if (ok) grams = mode === 'piece' ? v * pieceG : v;
-    const n = mode === 'piece' ? (ok ? v : 0) : 0;
-    sheet.querySelector('#qty-unit').textContent = mode === 'piece' ? (n === 1 ? pName : pNamePl) : 'g';
-    sheet.querySelector('#qty-sub').textContent = mode === 'piece' ? `= ${fmtG(ok ? grams : 0)} g` : pieceG ? `≈ ${fmtQty((ok ? grams : 0) / pieceG)} ${pNamePl}` : '';
+    if (ok) grams = v;
+    sheet.querySelector('#qty-unit').textContent = 'g';
+    sheet.querySelector('#qty-sub').textContent = !pieceG || (mode === 'gram' && pName === 'Portion') ? '' : `${mode === 'piece' ? '=' : '≈'} ${countText(ok ? grams : 0)}`;
     const r = calc(food, ok ? grams : 0);
     sheet.querySelector('#r-kcal').textContent = fmt(r.kcal);
     sheet.querySelector('#r-c').textContent = fmtG(r.c) + ' g';
@@ -928,7 +945,7 @@ function openFoodSheet(food, { entry = null, fromAdd = false, preset = null, onD
     const st = e.target.closest('[data-step]');
     if (st) {
       const up = +st.dataset.step > 0;
-      if (mode === 'piece') { const n = toVal(); grams = Math.max(0, up ? Math.floor(n + 1e-9) + 1 : Math.ceil(n - 1e-9) - 1) * pieceG; }
+      if (mode === 'piece') { const n = grams / pieceG; grams = Math.round(Math.max(0, up ? Math.floor(n + 1e-9) + 1 : Math.ceil(n - 1e-9) - 1) * pieceG * 10) / 10; }
       else { grams = Math.max(0, up ? Math.floor(grams / 10 + 1e-9) * 10 + 10 : Math.ceil(grams / 10 - 1e-9) * 10 - 10); }
       show(); update();
       input.classList.remove('bump'); void input.offsetWidth; input.classList.add('bump');
@@ -936,7 +953,7 @@ function openFoodSheet(food, { entry = null, fromAdd = false, preset = null, onD
     const md = e.target.closest('[data-mode]');
     if (md && md.dataset.mode !== mode) {
       mode = md.dataset.mode;
-      if (mode === 'piece') grams = Math.max(1, Math.round(grams / pieceG)) * pieceG; // auf ganze Stück runden
+      if (mode === 'piece') grams = Math.round(Math.max(1, Math.round(grams / pieceG)) * pieceG * 10) / 10; // auf ganze Stück runden
       show(); update();
     }
   });
@@ -1312,7 +1329,7 @@ function openScanner() {
 
 async function lookupBarcode(code) {
   const saved = Object.values(products).find(p => p.barcode === code);
-  if (saved) { openFoodSheet(saved); return; }
+  if (saved && (saved.source === 'custom' || !navigator.onLine)) { openFoodSheet(saved); return; }
   openSheet(`<div class="center" style="padding:40px 0"><div class="spinner"></div><p class="muted">Suche Produkt …</p></div>`);
   try {
     const res = await fetchBarcode(code);
@@ -1320,6 +1337,7 @@ async function lookupBarcode(code) {
     else if (res.food.kcal == null) openCustomSheet({ barcode: code, prefill: res.food, notice: 'Für dieses Produkt fehlen Nährwerte. Bitte ergänzen.' });
     else { rememberProduct(res.food); openFoodSheet(res.food); }
   } catch {
+    if (saved) { openFoodSheet(saved); return; }
     openCustomSheet({ barcode: code, notice: 'Keine Verbindung. Du kannst das Produkt manuell anlegen.' });
   }
 }
@@ -1390,7 +1408,7 @@ document.addEventListener('click', e => {
       if (!entry) break;
       // Aktuelle Produktdaten (z. B. Stückgewicht) nutzen, Nährwerte bleiben die des Eintrags
       const base = resolveFood(entry.foodId);
-      const food = { ...entry, pieceG: entry.pieceG || base?.pieceG, pieceName: entry.pieceName || base?.pieceName, pieceNamePl: entry.pieceNamePl || base?.pieceNamePl };
+      const food = { ...entry, baseUnit: base?.unit, pieceG: entry.pieceG || base?.pieceG, pieceName: entry.pieceName || base?.pieceName, pieceNamePl: entry.pieceNamePl || base?.pieceNamePl };
       openFoodSheet(food, { entry: { ...entry, date: state.date } });
       break;
     }
@@ -1492,6 +1510,22 @@ document.addEventListener('visibilitychange', () => {
   if (state.view === 'battle') pullBattle(); else pushBattle();
 });
 window.addEventListener('online', () => pushBattle());
+
+/* ---------- iPhone-Homescreen: schwarzer Balken unten ---------- */
+// iOS meldet Homescreen-Apps (mit durchsichtiger Statusleiste) teils eine um die Statusleiste zu kleine Höhe.
+// Dann fehlt unten genau dieser Streifen. Wir messen die Lücke und verlängern die App nach unten.
+function fixIosGap() {
+  const ios = /iP(hone|od|ad)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  if (!ios || !standalone) return;
+  const portrait = innerHeight > innerWidth;
+  const full = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+  const gap = full - innerHeight;
+  if (gap >= 0 && gap < 110) document.documentElement.style.setProperty('--ios-gap', gap + 'px'); // größer = Tastatur offen → ignorieren
+}
+fixIosGap();
+addEventListener('resize', fixIosGap);
+addEventListener('orientationchange', () => setTimeout(fixIosGap, 300));
 
 /* ================= Backup ================= */
 function exportData() {

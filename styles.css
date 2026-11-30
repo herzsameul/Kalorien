@@ -35,7 +35,8 @@ html, body {
   touch-action: pan-x pan-y;              /* kein Zoom per Geste */
 }
 body {
-  position: fixed; inset: 0;               /* Seite selbst bewegt sich nie */
+  position: fixed; top: 0; left: 0; right: 0;   /* Seite selbst bewegt sich nie */
+  bottom: auto; height: calc(100% + var(--ios-gap, 0px));   /* iPhone-Homescreen: bis ganz nach unten */
   background: var(--bg); color: var(--text);
   font: 16px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -56,7 +57,7 @@ svg { display: block; }
 
 /* Nur dieser Bereich scrollt */
 .view {
-  position: fixed; left: 0; right: 0; top: 0; bottom: calc(var(--tabbar-h) + var(--safe-b));
+  position: absolute; left: 0; right: 0; top: 0; bottom: calc(var(--tabbar-h) + var(--safe-b));
   overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
   padding: calc(var(--safe-t) + 14px) 16px 28px;
 }
@@ -148,7 +149,7 @@ svg { display: block; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* ---------- Fenster von unten (mit Federeffekt) ---------- */
-.sheet-root { position: fixed; inset: 0; z-index: 50; pointer-events: none; }
+.sheet-root { position: absolute; inset: 0; z-index: 50; pointer-events: none; }
 .sheet-root.open { pointer-events: auto; }
 .backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, .62); opacity: 0; transition: opacity .28s; }
 .sheet {
@@ -284,7 +285,7 @@ svg { display: block; }
 .list-card .row:first-of-type { border-top: 0; }
 .w-empty { text-align: center; color: var(--text-2); display: grid; gap: 16px; padding: 24px 18px; }
 .fab {
-  position: fixed; right: 18px; bottom: calc(var(--tabbar-h) + var(--safe-b) + 16px); z-index: 30;
+  position: absolute; right: 18px; bottom: calc(var(--tabbar-h) + var(--safe-b) + 16px); z-index: 30;
   width: 58px; height: 58px; border-radius: 50%; background: var(--orange); color: var(--orange-ink);
   display: grid; place-items: center; box-shadow: 0 8px 24px rgba(255, 149, 0, .35); transition: transform .15s;
 }
@@ -335,7 +336,7 @@ svg { display: block; }
 .vtotal b { font-size: 22px; font-weight: 800; }
 
 /* ---------- Speichern-Häkchen ---------- */
-.flash { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; pointer-events: none; }
+.flash { position: absolute; inset: 0; z-index: 80; display: grid; place-items: center; pointer-events: none; }
 .flash-badge { background: rgba(28, 28, 30, .94); border-radius: 22px; padding: 22px 26px 16px; display: grid; justify-items: center; gap: 8px; animation: flashIn 1.05s var(--ease) both; }
 .flash-badge svg { width: 56px; height: 56px; fill: none; stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
 .flash-badge circle { stroke: var(--green); opacity: .3; }
@@ -346,7 +347,7 @@ svg { display: block; }
 
 /* ---------- Untere Leiste ---------- */
 .tabbar {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 40;
   display: grid; grid-template-columns: repeat(4, 1fr);
   height: calc(var(--tabbar-h) + var(--safe-b)); padding-bottom: var(--safe-b);
   background: rgba(18, 18, 20, .92); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
@@ -360,7 +361,7 @@ svg { display: block; }
 
 /* ---------- Toast ---------- */
 .toast {
-  position: fixed; left: 16px; right: 16px; bottom: calc(var(--tabbar-h) + var(--safe-b) + 12px); z-index: 45;
+  position: absolute; left: 16px; right: 16px; bottom: calc(var(--tabbar-h) + var(--safe-b) + 12px); z-index: 45;
   max-width: 480px; margin: 0 auto; background: var(--card-3); border-radius: 14px; padding: 12px 16px;
   display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 15px;
   transform: translateY(16px); opacity: 0; pointer-events: none; transition: transform .25s var(--ease), opacity .25s;
