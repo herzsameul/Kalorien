@@ -3,7 +3,7 @@ import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { parseMeal } from './voice.js';
 
 /* ================= Grundlagen ================= */
-const APP_VERSION = '3.2.0';
+const APP_VERSION = '3.3.0';
 const MEALS = [
   { id: 'breakfast', label: 'Frühstück', short: 'Frühstück' },
   { id: 'lunch', label: 'Mittagessen', short: 'Mittag' },
@@ -92,7 +92,13 @@ function render() {
   if (!TABS.includes(state.view)) state.view = state.view === 'settings' ? 'profile' : 'diary';
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.view === state.view));
   const v = $('#view');
+  if (lastView === state.view) v.classList.remove('enter');
+  const hadPodium = !!v.querySelector('.podium');
   v.innerHTML = state.view === 'diary' ? viewDiary() : state.view === 'battle' ? viewBattle() : state.view === 'weight' ? viewWeight() : viewProfile();
+  if (lastView === state.view) {
+    // gleiche Seite neu zeichnen (z. B. neue Daten vom Server): ohne erneute Einblend-Animation
+    clearTimeout(render.t); v.classList.remove('enter');
+  }
   if (lastView !== state.view) {
     // Tab-Wechsel: leicht in Richtung des neuen Tabs gleiten und einblenden
     const dir = lastView ? Math.sign(TABS.indexOf(state.view) - TABS.indexOf(lastView)) : 0;
@@ -102,6 +108,10 @@ function render() {
     clearTimeout(render.t); render.t = setTimeout(() => v.classList.remove('enter'), 900); // danach ohne Einblenden neu zeichnen
     lastView = state.view;
     moveTabIndicator();
+  }
+  // Podest erscheint erst nach dem Laden der Daten: dann einmalig hochfahren lassen
+  if (lastView === state.view && !hadPodium && v.querySelector('.podium')) {
+    v.classList.add('pod-in'); setTimeout(() => v.classList.remove('pod-in'), 1000);
   }
   v.querySelectorAll('[data-count]').forEach(countUp);
   // Ring und Balken animiert auf ihren Zielwert bringen
@@ -458,6 +468,7 @@ async function pushBattle() {
     await rpc('battle_push', { p_team: battle.team, p_member: battle.member, p_name: settings.name || 'Ich', p_days: days });
     keys.forEach(k => pending.delete(k)); savePending();
     battle.error = '';
+    if (battle.profileDirty) pushProfile();
   } catch (e) {
     battle.error = /team full/i.test(e.message) ? 'Dieses Battle ist voll (max. 5 Teilnehmer).' : 'Synchronisierung fehlgeschlagen';
   } finally { pushing = false; }
@@ -468,11 +479,21 @@ function pullBattle() {
   pulling ||= (async () => {
     await pushBattle();
     try {
+      const before = JSON.stringify([battle.rows, battle.profiles]);
       const rows = await rpc('battle_pull', { p_team: battle.team, p_from: shiftKey(todayKey(), -31) });
       battle.rows = rows || []; battle.synced = Date.now();
-    } catch { battle.error = 'Synchronisierung fehlgeschlagen'; }
+      try { // Profilbilder (falls in Supabase eingerichtet)
+        const pr = await rpc('battle_profiles_get', { p_team: battle.team });
+        battle.profiles = Object.fromEntries((pr || []).map(x => [x.member, { avatar: x.avatar, color: x.color }]));
+      } catch {}
+      battle.changed = before !== JSON.stringify([battle.rows, battle.profiles]);
+    } catch { battle.error = 'Synchronisierung fehlgeschlagen'; battle.changed = true; }
     saveBattle();
-    if (state.view === 'battle') render();
+    if (state.view === 'battle') {
+      // Nur neu zeichnen, wenn sich wirklich etwas geändert hat – sonst nur die Uhrzeit aktualisieren
+      if (battle.changed) render();
+      else { const el = $('.sync'); if (el) el.textContent = 'Synchronisiert um ' + new Date(battle.synced).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }); }
+    }
   })().finally(() => { pulling = null; });
   return pulling;
 }
@@ -506,11 +527,16 @@ const pctOf = d => d.kcal / d.goal * 100;
 
 // Profilbild: Initialen in einem Kreis mit fester Farbe pro Person
 const AVATAR_COLORS = ['#ff9f0a', '#30d158', '#64d2ff', '#bf5af2', '#ff6482', '#ffd60a', '#5e5ce6'];
+const safeImg = u => typeof u === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(u) ? u : '';
+const safeColor = c => typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c) ? c : '';
 function avatar(p, cls = '') {
   const name = (p.name || '?').trim();
   const ini = name.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase() || '?';
+  const prof = p.me ? { avatar: settings.avatar, color: settings.avatarColor } : (battle.profiles?.[p.id] || {});
   let h = 0; for (const ch of String(p.id || name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return `<span class="avatar ${cls}" style="--av:${AVATAR_COLORS[h % AVATAR_COLORS.length]}">${esc(ini)}</span>`;
+  const color = safeColor(prof.color) || AVATAR_COLORS[h % AVATAR_COLORS.length];
+  const img = safeImg(prof.avatar);
+  return `<span class="avatar ${cls}" style="--av:${color}">${img ? `<img src="${img}" alt="">` : esc(ini)}</span>`;
 }
 
 function viewBattle() {
@@ -816,14 +842,16 @@ function viewProfile() {
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   return `
   <header class="page-head"><h1>Profil</h1></header>
-  <section class="card profile-card">
-    ${avatar({ name: settings.name || 'Ich', id: battle.member }, 'xl')}
-    <div><b>${esc(settings.name || 'Dein Name')}</b><small class="num">Ziel ${fmt(settings.goal)} kcal · E ${fmt(settings.protein)} · K ${fmt(settings.carbs)} · F ${fmt(settings.fat)}</small></div>
-  </section>
+  <button class="card profile-card" data-action="profile-edit">
+    ${avatar({ name: settings.name || 'Ich', id: battle.member, me: true }, 'xl')}
+    <div class="grow"><b>${esc(settings.name || 'Dein Name')}</b><small class="num">Ziel ${fmt(settings.goal)} kcal · E ${fmt(settings.protein)} · K ${fmt(settings.carbs)} · F ${fmt(settings.fat)}</small>
+      <span class="edit-hint">Profil bearbeiten</span></div>
+    <span class="chev">${ICON.right}</span>
+  </button>
   <div class="plist-title">Ziele</div>
   <section class="card plist">
     ${prow('target', 'var(--orange)', 'Kalorien & Makros', fmt(settings.goal) + ' kcal', 'goals')}
-    ${prow('user', '#0a84ff', 'Name', esc(settings.name || '–'), 'name')}
+    ${prow('user', '#0a84ff', 'Profil & Profilbild', esc(settings.name || '–'), 'profile-edit')}
   </section>
   <div class="plist-title">Lebensmittel</div>
   <section class="card plist">
@@ -869,6 +897,69 @@ function openGoalsSheet() {
     saveSettings(); queueSync(todayKey()); closeSheet(); render(); flashSuccess();
   });
 }
+// Profil bearbeiten: Name, Profilbild (aus Fotos, rund zugeschnitten) und Farbe
+function openProfileSheet() {
+  let img = settings.avatar || '', color = settings.avatarColor || '';
+  const sheet = openSheet(`
+    <div class="sheet-top"><div class="grow"><h2>Profil bearbeiten</h2><small>So sehen dich die anderen im Battle</small></div>
+      <button class="icon-btn" data-action="close-sheet" aria-label="Schließen">${ICON.close}</button></div>
+    <div class="pe-avatar" id="pe-av"></div>
+    <div class="pe-actions">
+      <label class="btn small-btn" for="pe-file">Foto wählen</label>
+      <button class="btn small-btn" id="pe-remove" ${img ? '' : 'hidden'}>Foto entfernen</button>
+      <input type="file" id="pe-file" accept="image/*" hidden>
+    </div>
+    <div class="pe-colors">${AVATAR_COLORS.map(c => `<button class="pe-color" data-color="${c}" style="--c:${c}" aria-label="Farbe"></button>`).join('')}</div>
+    <form class="form" id="pe-form" novalidate>
+      <label class="full">Name<input name="name" value="${esc(settings.name)}" maxlength="20" autocomplete="off" placeholder="Dein Name"></label>
+      <div class="full actions two-eq"><button type="button" class="btn" data-action="close-sheet">Abbrechen</button><button class="btn white" type="submit">Speichern</button></div>
+    </form>`);
+  const form = sheet.querySelector('#pe-form');
+  let h = 0; for (const ch of String(battle.member)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const defColor = AVATAR_COLORS[h % AVATAR_COLORS.length];
+  const draw = () => {
+    const ini = (form.elements.name.value || '?').trim().split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase() || '?';
+    sheet.querySelector('#pe-av').innerHTML = `<span class="avatar xxl" style="--av:${safeColor(color) || defColor}">${safeImg(img) ? `<img src="${img}" alt="">` : esc(ini)}</span>`;
+    sheet.querySelector('#pe-remove').hidden = !img;
+    sheet.querySelectorAll('.pe-color').forEach(b => b.classList.toggle('active', b.dataset.color === (color || defColor)));
+  };
+  form.elements.name.addEventListener('input', draw);
+  sheet.addEventListener('click', e => {
+    const c = e.target.closest('[data-color]'); if (c) { color = c.dataset.color; draw(); }
+    if (e.target.closest('#pe-remove')) { img = ''; draw(); }
+  });
+  sheet.querySelector('#pe-file').addEventListener('change', async e => {
+    const file = e.target.files?.[0]; e.target.value = '';
+    if (!file) return;
+    try { img = await squareImage(file, 192); draw(); } catch { toast('Bild konnte nicht geladen werden'); }
+  });
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const name = form.elements.name.value.trim().slice(0, 20);
+    if (name) settings.name = name;
+    settings.avatar = img; settings.avatarColor = color;
+    saveSettings(); queueSync(todayKey());
+    battle.profileDirty = true; saveBattle(); pushProfile();
+    closeSheet(); render(); flashSuccess();
+  });
+  draw();
+}
+// Bild mittig quadratisch zuschneiden und klein speichern (ca. 10 KB)
+async function squareImage(file, size) {
+  const bmp = await createImageBitmap(file);
+  const s = Math.min(bmp.width, bmp.height);
+  const cv = document.createElement('canvas'); cv.width = cv.height = size;
+  cv.getContext('2d').drawImage(bmp, (bmp.width - s) / 2, (bmp.height - s) / 2, s, s, 0, 0, size, size);
+  return cv.toDataURL('image/jpeg', 0.8);
+}
+async function pushProfile() {
+  if (!BATTLE_ON || !battle.team || !navigator.onLine) return;
+  try {
+    await rpc('battle_profile_set', { p_team: battle.team, p_member: battle.member, p_avatar: settings.avatar || '', p_color: settings.avatarColor || '' });
+    battle.profileDirty = false; saveBattle();
+  } catch {}
+}
+
 function openNameSheet() {
   const sheet = openSheet(`
     <div class="sheet-top"><div class="grow"><h2>Name</h2><small>So sehen dich die anderen im Battle</small></div>
@@ -1114,6 +1205,7 @@ function openCustomSheet({ barcode = '', name = '', notice = '', prefill = null 
 /* ---------- Sprache ---------- */
 // Nutzt die eingebaute Spracherkennung des Browsers (kostenlos). Wo sie fehlt oder gesperrt ist
 // (oft in iPhone-Homescreen-Apps), diktiert man über das Mikrofon der Handy-Tastatur ins Textfeld.
+let lastVoiceError = '';
 function openVoice(prefill = '') {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   let rec = null, finalText = prefill, aborted = false;
@@ -1128,7 +1220,8 @@ function openVoice(prefill = '') {
     <div class="v-help" id="v-help" ${SR ? 'hidden' : ''}>
       <b>So geht's per Tastatur-Mikrofon:</b>
       <ol><li>Unten ins Feld tippen</li><li>Auf der Tastatur das Mikrofon 🎤 antippen und sprechen</li><li>Auf „Erkennen“ tippen</li></ol>
-      <small>Kein Mikrofon auf der Tastatur? iPhone-Einstellungen → Allgemein → Tastatur → „Diktierfunktion“ einschalten.</small>
+      <small>Kein Mikrofon auf der Tastatur? iPhone-Einstellungen → Allgemein → Tastatur → „Diktierfunktion“ einschalten.
+      Für die direkte Erkennung zusätzlich: Einstellungen → Apps → Safari → Mikrofon → „Erlauben“ und „Siri“ bzw. Diktieren nicht per Bildschirmzeit gesperrt.</small>
     </div>
     <textarea id="v-text" rows="3" placeholder="z. B. zwei Eier und eine Scheibe Toast">${esc(prefill)}</textarea>
     <div class="actions"><button class="btn primary" id="v-go">Erkennen</button></div>`, { onClose: stopRec });
@@ -1136,14 +1229,14 @@ function openVoice(prefill = '') {
   const help = sheet.querySelector('#v-help');
   const fallback = msg => { stopRec(); orb.classList.remove('live'); status.textContent = msg; help.hidden = false; };
   const start = () => {
-    if (!SR) { fallback(''); ta.focus(); return; }
+    if (!SR) { fallback('Dieser Browser hat keine eingebaute Spracherkennung (Code: none)'); ta.focus(); return; }
     stopRec(); aborted = false;
     try {
       rec = new SR();
       let started = false;
       rec.onstart = rec.onaudiostart = () => { started = true; };
       // Bleibt die Erkennung stumm (bei iPhone-Homescreen-Apps häufig), nach 3 s auf die Tastatur ausweichen
-      setTimeout(() => { if (!started && rec && !aborted) fallback('Spracherkennung reagiert nicht – nutze das Tastatur-Mikrofon'); }, 3000);
+      setTimeout(() => { if (!started && rec && !aborted) fallback('Spracherkennung reagiert nicht (Code: timeout) – nutze das Tastatur-Mikrofon'); }, 3000);
       rec.lang = 'de-DE'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
       finalText = '';
       rec.onresult = ev => {
@@ -1156,9 +1249,10 @@ function openVoice(prefill = '') {
       };
       rec.onerror = ev => {
         if (ev.error === 'aborted') return;
+        lastVoiceError = ev.error;
         if (ev.error === 'no-speech') { stopRec(); orb.classList.remove('live'); status.textContent = 'Nichts gehört – nochmal antippen'; return; }
         const blocked = /not-allowed|service-not-allowed/.test(ev.error);
-        fallback(blocked ? 'Mikrofon für die App nicht erlaubt – nutze das Tastatur-Mikrofon' : 'Spracherkennung nicht verfügbar – nutze das Tastatur-Mikrofon');
+        fallback((blocked ? 'Mikrofon/Spracherkennung nicht erlaubt' : 'Spracherkennung nicht verfügbar') + ` (Code: ${ev.error}) – nutze das Tastatur-Mikrofon`);
       };
       rec.onend = () => {
         orb.classList.remove('live');
@@ -1169,7 +1263,7 @@ function openVoice(prefill = '') {
       };
       rec.start();
       orb.classList.add('live'); status.textContent = 'Ich höre zu …';
-    } catch { fallback('Spracherkennung nicht verfügbar – nutze das Mikrofon 🎤 der Tastatur'); }
+    } catch (err) { fallback(`Spracherkennung nicht verfügbar (Code: ${err?.name || 'start'}) – nutze das Tastatur-Mikrofon`); }
   };
   const analyze = () => {
     const text = ta.value.trim();
@@ -1288,11 +1382,30 @@ async function decodeSource(source) {
   return res.map(x => toGtin(x.text)).find(Boolean) || '';
 }
 
+// iOS fragt in Homescreen-Apps bei jedem neuen Kamerastart nach der Erlaubnis.
+// Deshalb bleibt die Kamera nach einem Scan 2 Minuten bereit und wird wiederverwendet.
+let camStream = null, camRelease = null, sheetCleanupTorch = null;
+function getCamera() {
+  clearTimeout(camRelease);
+  if (camStream && camStream.getVideoTracks().some(t => t.readyState === 'live')) return Promise.resolve(camStream);
+  return navigator.mediaDevices.getUserMedia({
+    audio: false,
+    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+  }).then(s => (camStream = s));
+}
+function releaseCamera(delay = 120000) {
+  clearTimeout(camRelease);
+  camRelease = setTimeout(() => { camStream?.getTracks().forEach(t => t.stop()); camStream = null; }, delay);
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') releaseCamera(0); });
+
 function openScanner() {
   let stream = null, done = false, timer = null;
   const stop = () => {
     done = true; clearTimeout(timer);
-    stream?.getTracks().forEach(t => t.stop()); stream = null;
+    sheetCleanupTorch?.(); sheetCleanupTorch = null;
+    if (stream) { try { sheet?.querySelector('#scan-video') && (sheet.querySelector('#scan-video').srcObject = null); } catch {} releaseCamera(); }
+    stream = null;
   };
   const sheet = openSheet(`
     <div class="sheet-top">
@@ -1381,11 +1494,8 @@ function openScanner() {
     if (!done) timer = setTimeout(tick, 60);
   }
 
-  navigator.mediaDevices.getUserMedia({
-    audio: false,
-    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
-  }).then(async s => {
-    if (done) { s.getTracks().forEach(t => t.stop()); return; }
+  getCamera().then(async s => {
+    if (done) { releaseCamera(); return; }
     stream = s;
     video.srcObject = s;
     await video.play().catch(() => {});
@@ -1400,6 +1510,7 @@ function openScanner() {
       let on = false;
       btn.hidden = false;
       btn.onclick = () => { on = !on; track.applyConstraints({ advanced: [{ torch: on }] }).catch(() => {}); btn.classList.toggle('on', on); };
+      sheetCleanupTorch = () => { if (on) track.applyConstraints({ advanced: [{ torch: false }] }).catch(() => {}); };
     }
     msg.hidden = true; frame.hidden = false;
     tick();
@@ -1500,6 +1611,7 @@ document.addEventListener('click', e => {
     case 'close-sheet': closeSheet(); break;
     case 'goals': openGoalsSheet(); break;
     case 'name': openNameSheet(); break;
+    case 'profile-edit': openProfileSheet(); break;
     case 'products': openProductsSheet(); break;
     case 'install': openInstallSheet(); break;
     case 'delete-product': {

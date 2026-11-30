@@ -58,3 +58,35 @@ revoke all on function public.battle_push(text, text, text, jsonb) from public;
 revoke all on function public.battle_pull(text, date) from public;
 grant execute on function public.battle_push(text, text, text, jsonb) to anon;
 grant execute on function public.battle_pull(text, date) to anon;
+
+-- ===== Profilbilder (Version 3.3) =====
+create table if not exists public.battle_profiles (
+  team text not null, member text not null, avatar text, color text, updated_at timestamptz not null default now(),
+  primary key (team, member)
+);
+alter table public.battle_profiles enable row level security;
+revoke all on public.battle_profiles from anon, authenticated;
+
+create or replace function public.battle_profile_set(p_team text, p_member text, p_avatar text, p_color text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if p_team !~ '^[A-Za-z0-9_-]{16,64}$' or length(p_member) > 64 then raise exception 'invalid input'; end if;
+  if length(coalesce(p_avatar, '')) > 60000 then raise exception 'avatar too large'; end if;
+  if coalesce(p_avatar, '') <> '' and p_avatar !~ '^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$' then raise exception 'invalid avatar'; end if;
+  if coalesce(p_color, '') <> '' and p_color !~ '^#[0-9a-fA-F]{6}$' then raise exception 'invalid color'; end if;
+  if not exists (select 1 from battle_days where team = p_team and member = p_member) then raise exception 'not a member'; end if;
+  insert into battle_profiles (team, member, avatar, color, updated_at)
+  values (p_team, p_member, nullif(p_avatar, ''), nullif(p_color, ''), now())
+  on conflict (team, member) do update set avatar = excluded.avatar, color = excluded.color, updated_at = now();
+end $$;
+
+create or replace function public.battle_profiles_get(p_team text)
+returns table (member text, avatar text, color text)
+language sql security definer set search_path = public as $$
+  select member, avatar, color from battle_profiles where team = p_team and p_team ~ '^[A-Za-z0-9_-]{16,64}$';
+$$;
+
+revoke all on function public.battle_profile_set(text, text, text, text) from public;
+revoke all on function public.battle_profiles_get(text) from public;
+grant execute on function public.battle_profile_set(text, text, text, text) to anon;
+grant execute on function public.battle_profiles_get(text) to anon;

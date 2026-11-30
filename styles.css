@@ -250,10 +250,12 @@ svg { display: block; }
 .pod .avatar { margin-bottom: 8px; }
 .pod-name { font-weight: 700; font-size: 15px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pod-pts { color: var(--text-2); font-size: 13px; margin-bottom: 8px; }
-.pod-block { width: 100%; border-radius: 12px 12px 6px 6px; display: grid; place-items: center; font-size: 26px; font-weight: 800; color: #000; transform-origin: bottom; animation: rise .45s var(--spring) both; }
+.pod-block { width: 100%; border-radius: 12px 12px 6px 6px; display: grid; place-items: center; font-size: 26px; font-weight: 800; color: #000; transform-origin: bottom; }
+.view.enter .pod-block, .view.pod-in .pod-block { animation: rise .5s .15s var(--spring) both; }
 .pod-block.gold { height: 96px; background: linear-gradient(180deg, #ffd966, var(--gold)); }
-.pod-block.silver { height: 70px; background: linear-gradient(180deg, #e5e5ea, var(--silver)); animation-delay: .06s; }
-.pod-block.bronze { height: 52px; background: linear-gradient(180deg, #e8a271, var(--bronze)); animation-delay: .12s; }
+.pod-block.silver { height: 70px; background: linear-gradient(180deg, #e5e5ea, var(--silver)); }
+.pod-block.bronze { height: 52px; background: linear-gradient(180deg, #e8a271, var(--bronze)); }
+.view.enter .pod-2 .pod-block, .view.pod-in .pod-2 .pod-block { animation-delay: .22s; } .view.enter .pod-3 .pod-block, .view.pod-in .pod-3 .pod-block { animation-delay: .29s; }
 @keyframes rise { from { transform: scaleY(0); opacity: 0; } }
 .rank-list, .live { list-style: none; margin: 12px 0 0; padding: 0; }
 .rank-list li, .live li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
@@ -421,9 +423,24 @@ svg { display: block; }
 .sparks i { position: absolute; width: 7px; height: 7px; margin: -3.5px; border-radius: 50%; background: var(--c); opacity: 0; animation: spark .7s .08s var(--ease) both; }
 @keyframes spark { 0% { opacity: 1; transform: rotate(var(--a)) translateY(0) scale(1); } 100% { opacity: 0; transform: rotate(var(--a)) translateY(-70px) scale(.4); } }
 /* Podest-Avatare springen kurz */
-.pod .avatar { animation: pop .5s var(--spring) both; }
-.pod-1 .avatar { animation-delay: .25s; } .pod-2 .avatar { animation-delay: .15s; } .pod-3 .avatar { animation-delay: .35s; }
+.view.enter .pod .avatar, .view.pod-in .pod .avatar { animation: pop .5s var(--spring) both; }
+.view.enter .pod-1 .avatar { animation-delay: .35s; } .view.enter .pod-2 .avatar { animation-delay: .42s; } .view.enter .pod-3 .avatar { animation-delay: .49s; }
 @keyframes pop { from { opacity: 0; transform: scale(.4); } }
 /* Antippen von Karten-Zeilen */
 .row, .prow { transition: transform .15s var(--ease), opacity .15s; }
 .row:active, .prow:active { transform: scale(.985); }
+
+/* ---------- Profilbild ---------- */
+.avatar { overflow: hidden; }
+.avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.avatar.xxl { width: 112px; height: 112px; font-size: 40px; }
+.profile-card { width: 100%; text-align: left; color: inherit; }
+.profile-card .grow { flex: 1; min-width: 0; }
+.edit-hint { display: block; color: var(--orange); font-size: 13px; font-weight: 600; margin-top: 4px; }
+.pe-avatar { display: grid; place-items: center; margin: 4px 0 12px; }
+.pe-avatar .avatar { animation: pop .45s var(--spring) both; }
+.pe-actions { display: flex; justify-content: center; gap: 8px; margin-bottom: 14px; }
+.small-btn { height: 40px; font-size: 14px; padding: 0 16px; border-radius: 12px; }
+.pe-colors { display: flex; justify-content: center; gap: 10px; margin-bottom: 16px; }
+.pe-color { width: 30px; height: 30px; border-radius: 50%; background: var(--c); transition: transform .2s var(--spring); }
+.pe-color.active { box-shadow: 0 0 0 3px var(--card), 0 0 0 5px #fff; transform: scale(1.1); }
