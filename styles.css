@@ -30,19 +30,24 @@
 
 /* ---------- Wie eine native App ---------- */
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { background: #121214; }   /* falls iOS doch einen Streifen lässt: gleiche Farbe wie die Leiste */
 html, body {
   margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none;
   touch-action: pan-x pan-y;              /* kein Zoom per Geste */
 }
 body {
   position: fixed; top: 0; left: 0; right: 0;   /* Seite selbst bewegt sich nie */
-  bottom: auto; height: calc(100% + var(--ios-gap, 0px));   /* iPhone-Homescreen: bis ganz nach unten */
+  height: 100%;
   background: var(--bg); color: var(--text);
   font: 16px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
   -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
 }
+/* iOS 26 Homescreen-App (WebKit-Bug 301108): 100 % / 100vh sind um die Statusleiste zu kurz → unten schwarzer Balken.
+   Lösung: ganze Seite (html UND body) auf die volle Bildschirmhöhe setzen. */
+html.standalone, html.standalone body { height: 100vh; height: calc(100vh + var(--ios-gap, 0px)); height: max(100lvh, calc(100vh + var(--ios-gap, 0px))); }
+@media (display-mode: standalone) { html, body { height: max(100lvh, calc(100vh + var(--ios-gap, 0px))); } }
 button, a, label, select, [data-action] { touch-action: manipulation; }   /* kein Doppeltipp-Zoom */
 input, textarea { -webkit-user-select: text; user-select: text; }
 button, input, select, textarea { font: inherit; color: inherit; }
