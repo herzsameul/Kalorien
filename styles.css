@@ -502,7 +502,6 @@ svg { display: block; }
 /* Chatfenster: Eingabezeile immer sichtbar, bei offener Tastatur direkt darüber */
 .sheet.chat-sheet { display: flex; flex-direction: column; overflow: hidden; bottom: 0; padding-bottom: 0; transition: transform .32s var(--ease); }
 .sheet.chat-sheet::before { flex: none; }
-html.kb-open .sheet.chat-sheet { top: calc(var(--vvtop, 0px) + 6px); bottom: calc(var(--kb, 0px) + var(--ios-gap, 0px)); border-radius: 22px; }
 html.kb-open .sheet.chat-sheet::before, html.kb-open .chat-sheet .sheet-top small { display: none; }
 .thread { flex: 1; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 3px; padding: 6px 2px 10px; }
 .day-sep { align-self: center; font-size: 12px; color: var(--text-3); margin: 12px 0 6px; font-weight: 600; }
@@ -558,7 +557,6 @@ html.kb-open .chat-input { padding-bottom: 10px; }
 .sys svg { display: inline-block; margin-right: 4px; }
 
 /* Story-Antwort über der Tastatur */
-html.kb-open .story-view .sv-foot { bottom: calc(var(--kb, 0px) + var(--ios-gap, 0px)); padding-bottom: 10px; }
 
 /* ---------- Siegesserie ---------- */
 .flame { display: inline-flex; align-items: baseline; gap: 1px; font-size: .85em; margin-left: 4px; vertical-align: 1px; }
@@ -571,3 +569,72 @@ html.kb-open .story-view .sv-foot { bottom: calc(var(--kb, 0px) + var(--ios-gap,
 .confetti { position: absolute; inset: 0; z-index: 95; pointer-events: none; overflow: hidden; }
 .confetti i { position: absolute; top: -12px; left: var(--x); width: 8px; height: 12px; border-radius: 2px; animation: fall var(--t) var(--d) cubic-bezier(.25,.6,.4,1) forwards; }
 @keyframes fall { to { transform: translate3d(0, 105vh, 0) rotate(var(--r)); opacity: .9; } }
+
+/* ---------- Chat: Tastatur (Position kommt per JS) ---------- */
+html.kb-open .sheet.chat-sheet { border-radius: 0 0 22px 22px; transition: none; }
+html.kb-open .story-view .sv-foot { padding-bottom: 10px; }
+html.kb-open .quick-emojis { display: none; }
+
+/* ---------- Chat: schöner ---------- */
+.sheet.chat-sheet { background:
+  radial-gradient(120% 60% at 100% 0%, rgba(255,149,0,.10), transparent 60%),
+  radial-gradient(100% 50% at 0% 100%, rgba(191,90,242,.10), transparent 60%), var(--card); }
+.chat-top { align-items: center; padding-bottom: 10px; border-bottom: 1px solid var(--line); margin: 0 -18px 0; padding-left: 18px; padding-right: 18px; }
+.chat-top h2 { font-size: 20px; }
+.chat-top small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chat-avs { display: flex; flex: none; }
+.chat-avs .avatar { box-shadow: 0 0 0 2px var(--card); }
+.chat-avs .avatar + .avatar { margin-left: -12px; }
+.bubble { border-radius: 20px; box-shadow: 0 1px 0 rgba(255,255,255,.04) inset; }
+.msg-row:not(.me) .bubble { background: #2a2a2e; border: 1px solid rgba(255,255,255,.05); border-bottom-left-radius: 6px; }
+.bubble.me { background: linear-gradient(135deg, #ffb340 0%, #ff9500 45%, #ff5e3a 100%); color: #fff; border-bottom-right-radius: 6px; box-shadow: 0 4px 14px rgba(255,120,40,.25); }
+.bubble.me .t { color: rgba(255,255,255,.85); opacity: 1; }
+.bubble .big-emoji { font-size: 44px; line-height: 1.1; }
+.bubble:has(.big-emoji) { background: transparent !important; border: 0 !important; box-shadow: none !important; padding: 0 4px; }
+.bubble:has(.big-emoji) .t { color: var(--text-3); }
+.bubble:has(.big-emoji) .from { display: none; }
+.quick-emojis { flex: none; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 8px 0 0; margin: 0 -18px; padding-left: 18px; padding-right: 18px; }
+.quick-emojis::-webkit-scrollbar { display: none; }
+.quick-emojis button { flex: none; width: 42px; height: 38px; border-radius: 19px; background: var(--card-2); font-size: 20px; transition: transform .2s var(--spring); }
+.quick-emojis button:active { transform: scale(1.25) translateY(-4px); }
+.chat-input input { background: #2a2a2e; border: 1px solid rgba(255,255,255,.06); }
+.send-btn { background: linear-gradient(135deg, #ffb340, #ff5e3a); color: #fff; box-shadow: 0 4px 14px rgba(255,120,40,.35); }
+
+/* ---------- Story-Likes ---------- */
+.sv-likes { display: flex; align-items: center; gap: 8px; color: #fff; font-size: 14px; padding: 6px 4px; margin-bottom: 8px; text-align: left; }
+.lk-avs { display: flex; }
+.lk-avs .avatar + .avatar { margin-left: -8px; }
+.avatar.xs { width: 24px; height: 24px; font-size: 10px; box-shadow: 0 0 0 2px #000; }
+.likers-panel { position: absolute; inset: 0; z-index: 8; background: rgba(0,0,0,.5); display: flex; align-items: flex-end; animation: fadeIn .2s; }
+.lp-card { width: 100%; background: var(--card); border-radius: 22px 22px 0 0; padding: 14px 18px calc(var(--safe-b) + 20px); animation: slideUp .32s var(--spring); max-height: 60%; overflow-y: auto; }
+.lp-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.lp-head b { display: flex; align-items: center; gap: 6px; font-size: 17px; }
+.lp-head b svg, .lp-row svg { width: 18px; height: 18px; fill: #ff2d55; stroke: none; }
+.lp-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.lp-row span { flex: 1; font-weight: 600; }
+@keyframes fadeIn { from { opacity: 0; } }
+@keyframes slideUp { from { transform: translateY(100%); } }
+
+/* ---------- Erfolge ---------- */
+.badges { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.bdg { background: var(--card-2); border-radius: 16px; padding: 12px 6px 10px; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; color: var(--text); opacity: .55; }
+.bdg.done { opacity: 1; background: linear-gradient(160deg, rgba(255,149,0,.22), rgba(255,94,58,.08)); box-shadow: inset 0 0 0 1px rgba(255,149,0,.35); }
+.bdg .bi { font-size: 30px; filter: grayscale(1); }
+.bdg.done .bi { filter: none; animation: pop .5s var(--spring) both; }
+.bdg b { font-size: 12px; line-height: 1.2; }
+.bdg small { font-size: 11px; color: var(--text-2); }
+.bdg.done small { color: var(--orange); font-weight: 600; }
+.bdg-bar { display: block; width: 70%; height: 4px; border-radius: 4px; background: var(--card-3); overflow: hidden; }
+.bdg-bar i { display: block; height: 100%; background: var(--orange); transform-origin: left; }
+.pod-badges { font-size: 14px; min-height: 18px; margin: -4px 0 8px; letter-spacing: 1px; }
+.m-badges { display: block; font-size: 15px; margin-top: 3px; letter-spacing: 1px; }
+.badge-pop { position: absolute; inset: 0; z-index: 96; display: grid; place-items: center; background: rgba(0,0,0,.55); animation: fadeIn .25s; transition: opacity .35s; }
+.badge-pop.out { opacity: 0; }
+.bp-card { background: linear-gradient(160deg, #2c2c2e, #1c1c1e); border-radius: 26px; padding: 26px 30px; text-align: center; display: grid; gap: 4px; box-shadow: 0 0 0 1px rgba(255,149,0,.4), 0 20px 60px rgba(255,149,0,.25); animation: bpIn .6s var(--spring) both; max-width: 280px; }
+.bp-icon { font-size: 72px; animation: bpSpin 1s var(--spring) both; }
+.bp-card small { color: var(--orange); font-weight: 700; text-transform: uppercase; letter-spacing: .08em; font-size: 12px; }
+.bp-card b { font-size: 24px; }
+.bp-card span { color: var(--text-2); font-size: 14px; }
+.bp-card em { color: var(--text-3); font-size: 12px; font-style: normal; }
+@keyframes bpIn { from { opacity: 0; transform: scale(.6) translateY(30px); } }
+@keyframes bpSpin { from { transform: scale(0) rotate(-180deg); } }

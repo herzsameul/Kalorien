@@ -3,7 +3,7 @@ import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { parseMeal } from './voice.js';
 
 /* ================= Grundlagen ================= */
-const APP_VERSION = '3.6.0';
+const APP_VERSION = '3.7.0';
 const MEALS = [
   { id: 'breakfast', label: 'Frühstück', short: 'Frühstück' },
   { id: 'lunch', label: 'Mittagessen', short: 'Mittag' },
@@ -518,7 +518,7 @@ function pullBattle() {
     await pushBattle();
     try {
       const before = JSON.stringify([battle.rows, battle.profiles, battle.stories]);
-      const rows = await rpc('battle_pull', { p_team: battle.team, p_from: shiftKey(todayKey(), -31) });
+      const rows = await rpc('battle_pull', { p_team: battle.team, p_from: shiftKey(todayKey(), -365) });
       battle.rows = rows || []; battle.synced = Date.now();
       try { // Profilbilder (falls in Supabase eingerichtet)
         const pr = await rpc('battle_profiles_get', { p_team: battle.team });
@@ -530,6 +530,7 @@ function pullBattle() {
       battle.changed = before !== JSON.stringify([battle.rows, battle.profiles, battle.stories]);
     } catch { battle.error = 'Synchronisierung fehlgeschlagen'; battle.changed = true; }
     saveBattle();
+    checkNewBadges();
     if (state.view === 'battle') {
       // Nur neu zeichnen, wenn sich wirklich etwas geändert hat – sonst nur die Uhrzeit aktualisieren
       if (battle.changed) render();
@@ -548,16 +549,89 @@ function battleData() {
     if (!players.has(r.member)) players.set(r.member, { id: r.member, name: r.name, me: false, days: {} });
     const p = players.get(r.member);
     p.name = r.name;
-    if (r.kcal > 0) p.days[r.day] = { kcal: r.kcal, goal: r.goal || 1 };
+    if (r.kcal > 0) p.days[r.day] = { kcal: r.kcal, goal: r.goal || 1, p: r.protein || 0 };
   }
   const me = players.get(battle.member);
   const t = todayKey();
-  for (let i = 0; i <= 31; i++) {
-    const k = shiftKey(t, -i);
-    if (dayEntries(k).length) me.days[k] = { kcal: totals(dayEntries(k)).kcal, goal: settings.goal };
+  for (const k of Object.keys(log)) {
+    if (k > t || !dayEntries(k).length) continue;
+    const tt = totals(dayEntries(k));
+    me.days[k] = { kcal: tt.kcal, goal: settings.goal, p: tt.p };
   }
   return [...players.values()];
 }
+/* ---------- Erfolge & Abzeichen ---------- */
+const BADGES = [
+  { id: 'win1', icon: '🥇', name: 'Erster Sieg', desc: 'Einen Tagessieg holen', stat: 'wins', goal: 1 },
+  { id: 'win5', icon: '🏅', name: 'Seriensieger', desc: '5 Tagessiege', stat: 'wins', goal: 5 },
+  { id: 'win10', icon: '🏆', name: 'Champion', desc: '10 Tagessiege', stat: 'wins', goal: 10 },
+  { id: 'win25', icon: '👑', name: 'Legende', desc: '25 Tagessiege', stat: 'wins', goal: 25 },
+  { id: 'streak3', icon: '🔥', name: 'Heiß gelaufen', desc: '3 Tagessiege in Folge', stat: 'winStreak', goal: 3 },
+  { id: 'streak7', icon: '☄️', name: 'Unaufhaltsam', desc: '7 Tagessiege in Folge', stat: 'winStreak', goal: 7 },
+  { id: 'log7', icon: '📅', name: 'Dranbleiber', desc: '7 Tage in Folge eingetragen', stat: 'logStreak', goal: 7 },
+  { id: 'log30', icon: '🗓️', name: 'Eiserne Disziplin', desc: '30 Tage in Folge eingetragen', stat: 'logStreak', goal: 30 },
+  { id: 'bull', icon: '🎯', name: 'Volltreffer', desc: 'Ein Tag mit 98–102 % vom Ziel', stat: 'bullseye', goal: 1 },
+  { id: 'range10', icon: '💯', name: 'Zielsicher', desc: '10 Tage im Zielbereich (90–110 %)', stat: 'inRange', goal: 10 },
+  { id: 'bulk', icon: '🦍', name: 'Bulk-Biest', desc: 'Ein Tag mit mindestens 120 % vom Ziel', stat: 'bulk', goal: 1 },
+  { id: 'protein', icon: '💪', name: 'Protein-Profi', desc: 'Ein Tag mit 150 g Eiweiß', stat: 'protein', goal: 1 },
+  { id: 'weigh10', icon: '⚖️', name: 'Waage-Fan', desc: '10× Gewicht eingetragen (nur für dich sichtbar)', stat: 'weighIns', goal: 10, private: true },
+];
+function playerStats(p, players) {
+  const t = todayKey();
+  const keys = Object.keys(p.days).filter(k => k < t).sort();
+  let wins = 0, winStreak = 0, run = 0, logStreak = 0, lrun = 0, prev = '';
+  const allDays = [...new Set(players.flatMap(x => Object.keys(x.days)))].filter(k => k < t).sort();
+  for (const k of allDays) {
+    const r = ranking(players, k);
+    if (players.length > 1 && r[0]?.p.id === p.id) { wins++; run++; winStreak = Math.max(winStreak, run); } else run = 0;
+  }
+  for (const k of keys) { lrun = prev && shiftKey(prev, 1) === k ? lrun + 1 : 1; logStreak = Math.max(logStreak, lrun); prev = k; }
+  const pct = k => p.days[k].kcal / (p.days[k].goal || 1);
+  return {
+    wins, winStreak, logStreak,
+    bullseye: keys.filter(k => pct(k) >= 0.98 && pct(k) <= 1.02).length,
+    inRange: keys.filter(k => pct(k) >= 0.9 && pct(k) <= 1.1).length,
+    bulk: keys.filter(k => pct(k) >= 1.2).length,
+    protein: keys.filter(k => (p.days[k].p || 0) >= 150).length,
+    weighIns: p.me ? Object.keys(weights).length : 0,
+  };
+}
+function badgesFor(p, players) {
+  const st = playerStats(p, players);
+  return BADGES.filter(b => p.me || !b.private).map(b => ({ ...b, value: st[b.stat] || 0, done: (st[b.stat] || 0) >= b.goal }));
+}
+function badgeIcons(p, players, max = 6) {
+  const got = badgesFor(p, players).filter(b => b.done);
+  return got.slice(-max).map(b => `<span title="${esc(b.name)}">${b.icon}</span>`).join('');
+}
+// Neu freigeschaltete eigene Erfolge feiern (einmalig)
+function checkNewBadges() {
+  const players = battle.team ? battleData() : [{ id: battle.member, name: settings.name || 'Ich', me: true, days: battleData().find(x => x.me).days }];
+  const me = players.find(p => p.me);
+  const done = badgesFor(me, players).filter(b => b.done);
+  const seen = new Set(store.get('kt_badges_seen', null) ?? done.map(b => b.id)); // beim ersten Mal nichts nachfeiern
+  const fresh = done.filter(b => !seen.has(b.id));
+  store.set('kt_badges_seen', [...new Set([...seen, ...done.map(b => b.id)])]);
+  if (fresh.length) setTimeout(() => celebrateBadge(fresh[0], fresh.length - 1), 600);
+}
+function celebrateBadge(b, more) {
+  const el = document.createElement('div');
+  el.className = 'badge-pop';
+  el.innerHTML = `<div class="bp-card"><div class="bp-icon">${b.icon}</div><small>Neuer Erfolg!</small><b>${esc(b.name)}</b><span>${esc(b.desc)}</span>${more ? `<em>+${more} weitere</em>` : ''}</div>`;
+  document.body.appendChild(el);
+  Sound.win(); confetti();
+  el.addEventListener('click', () => el.remove());
+  setTimeout(() => el.classList.add('out'), 3200);
+  setTimeout(() => el.remove(), 3600);
+}
+function badgesGrid(p, players) {
+  const list = badgesFor(p, players);
+  return `<div class="badges">${list.map(b => `<button class="bdg ${b.done ? 'done' : ''}" data-badge="${b.id}" title="${esc(b.desc)}">
+    <span class="bi">${b.icon}</span><b>${esc(b.name)}</b>
+    ${b.done ? '<small>geschafft</small>' : `<i class="bdg-bar"><i style="transform:scaleX(${Math.min(1, b.value / b.goal)})"></i></i><small class="num">${Math.min(b.value, b.goal)} / ${b.goal}</small>`}
+  </button>`).join('')}</div>`;
+}
+
 // Rangliste eines Tages: wer prozentual am nächsten am eigenen Ziel liegt, ist vorne
 const dist = d => Math.abs(d.kcal / (d.goal || 1) - 1);
 function ranking(players, k) {
@@ -597,7 +671,8 @@ function viewBattle() {
   const wins = new Map(players.map(p => [p.id, 0]));
   for (let i = 1; i <= 30; i++) { const r = ranking(players, shiftKey(t, -i)); if (r.length) wins.set(r[0].p.id, wins.get(r[0].p.id) + 1); }
   const table = [...players].sort((a, b) => wins.get(b.id) - wins.get(a.id) || (b.me - a.me));
-  const pts = p => `${wins.get(p.id)} ${wins.get(p.id) === 1 ? 'Punkt' : 'Punkte'}`;
+  const POINTS_PER_WIN = 10;
+  const pts = p => `${fmt(wins.get(p.id) * POINTS_PER_WIN)} Punkte`;
 
   // Siegesserie: wie viele Tage in Folge (bis gestern) jemand Tagessieger war
   const streakOf = p => { let n = 0; for (let i = 1; i <= 60; i++) { const r = ranking(players, shiftKey(t, -i)); if (r[0]?.p.id === p.id) n++; else break; } return n; };
@@ -615,12 +690,13 @@ function viewBattle() {
   const top = table.slice(0, 3);
   const podiumOrder = [1, 0, 2].filter(i => top[i]);
   const podium = others ? `<section class="card">
-    <div class="card-title"><h2>Rangliste</h2><small>Tagessiege · 30 Tage</small></div>
+    <div class="card-title"><h2>Rangliste</h2><small>10 Punkte pro Tagessieg · 30 Tage</small></div>
     <div class="podium">
       ${podiumOrder.map(i => `<div class="pod pod-${i + 1}">
         ${storyAvatar(top[i], 'lg ' + medals[i])}
         <div class="pod-name">${esc(top[i].name)}${flame(top[i])}${top[i].me ? ' <span class="you">du</span>' : ''}</div>
         <div class="pod-pts num">${pts(top[i])}</div>
+        <div class="pod-badges">${badgeIcons(top[i], players, 4)}</div>
         <div class="pod-block ${medals[i]}"><span>${i + 1}</span></div>
       </div>`).join('')}
     </div>
@@ -641,7 +717,7 @@ function viewBattle() {
       </li>`).join('')}
       ${without.map(p => `<li class="idle"><span class="rk">–</span>${storyAvatar(p)}<div class="who"><div class="nm">${pname(p)}</div></div><div class="kc"><small>noch nichts</small></div></li>`).join('')}
     </ul>
-    <p class="muted small" style="margin:10px 0 0">Um 0 Uhr steht der Tagessieger fest und bekommt einen Punkt.</p>
+    <p class="muted small" style="margin:10px 0 0">Um 0 Uhr steht der Tagessieger fest und bekommt 10 Punkte.</p>
   </section>`;
 
   const hist = [];
@@ -989,8 +1065,8 @@ function openStoryViewer(startMember) {
       <button class="sv-tap l" data-sv="prev" aria-label="Zurück"></button><button class="sv-tap r" data-sv="next" aria-label="Weiter"></button>
       <div class="sv-foot">
         ${s.caption || s.kcal ? `<div class="sv-cap">${s.caption ? `<p>${esc(s.caption)}</p>` : ''}${s.kcal ? `<span class="num">🔥 ${fmt(s.kcal)} kcal</span>` : ''}</div>` : ''}
-        ${p.me
-          ? `<div class="sv-likes">${ICON.heart}<span>${s.likes ? `Gefällt ${esc((s.likers || []).map(lid => players.find(x => x.id === lid)?.name || '?').join(', ') || s.likes + ' Personen')}` : 'Noch keine Likes'}</span></div>`
+        ${likersLine(s, players)}
+        ${p.me ? ''
           : `<form class="sv-bottom" data-sv-form><input class="sv-reply" placeholder="Antworten im Gruppenchat …" enterkeyhint="send" maxlength="500" autocomplete="off">
              <button type="button" class="sv-like ${s.liked ? 'on' : ''}" data-sv="like" aria-label="Gefällt mir">${ICON.heart}</button></form>`}
       </div>`;
@@ -1033,11 +1109,26 @@ function openStoryViewer(startMember) {
     if (b?.dataset.sv === 'like') {
       const s = storiesOf(order[mi])[si];
       s.liked = !s.liked; s.likes = Math.max(0, (s.likes || 0) + (s.liked ? 1 : -1));
+      s.likers = s.liked ? [...(s.likers || []).filter(x => x !== battle.member), battle.member] : (s.likers || []).filter(x => x !== battle.member);
+      const lk = root.querySelector('.sv-likes'), html = likersLine(s, players);
+      if (lk) lk.outerHTML = html || ''; else if (html) root.querySelector('.sv-foot')?.insertAdjacentHTML('afterbegin', html);
       b.classList.toggle('on', s.liked); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop');
       if (s.liked) { heartBurst(root); Sound.like(); }
       navigator.vibrate?.(15);
       rpc('battle_story_like', { ...authArgs(), p_story: s.id, p_like: s.liked }).then(() => pullChat()).catch(() => toast('Like nicht gespeichert – Supabase-Einrichtung fehlt?'));
       saveBattle();
+      return;
+    }
+    if (b?.dataset.sv === 'likers') {
+      const s = storiesOf(order[mi])[si];
+      pause();
+      const panel = document.createElement('div');
+      panel.className = 'likers-panel';
+      panel.innerHTML = `<div class="lp-card"><div class="lp-head"><b>${ICON.heart} Gefällt ${s.likes || 0}×</b><button class="sv-btn" data-lp-close aria-label="Schließen">${ICON.close}</button></div>
+        ${(s.likers || []).map(id => { const x = players.find(pp => pp.id === id) || { id, name: '?' }; return `<div class="lp-row">${avatar(x, 'sm')}<span>${esc(x.me ? 'Du' : x.name)}</span>${ICON.heart}</div>`; }).join('') || '<p class="muted small">Noch keine Likes</p>'}</div>`;
+      root.appendChild(panel);
+      panel.addEventListener('pointerup', ev => { ev.stopPropagation(); if (ev.target.closest('[data-lp-close]') || ev.target === panel) { panel.remove(); resume(); } });
+      panel.addEventListener('pointerdown', ev => ev.stopPropagation());
       return;
     }
     if (e.target.closest('.sv-foot')) return;
@@ -1066,6 +1157,14 @@ function confetti() {
   const colors = ['#ff9500', '#30d158', '#ffd60a', '#ff2d55', '#64d2ff', '#bf5af2'];
   box.innerHTML = Array.from({ length: 40 }, (_, i) => `<i style="--x:${Math.round(Math.random() * 100)}vw;--r:${Math.round(Math.random() * 720 - 360)}deg;--d:${(Math.random() * 0.5).toFixed(2)}s;--t:${(1.6 + Math.random()).toFixed(2)}s;background:${colors[i % colors.length]}"></i>`).join('');
   document.body.appendChild(box); setTimeout(() => box.remove(), 3200);
+}
+function likersLine(s, players) {
+  const ids = s.likers || [];
+  const ppl = ids.map(id => players.find(x => x.id === id) || { id, name: '?' });
+  if (!s.likes && !ppl.length) return storiesOf(s.member)[0] && s.member === battle.member ? `<div class="sv-likes"><span>Noch keine Likes</span></div>` : '';
+  const names = ppl.map(x => x.me ? 'dir' : x.name);
+  const txt = !names.length ? `${s.likes} ${s.likes === 1 ? 'Like' : 'Likes'}` : names.length === 1 ? `Gefällt ${names[0]}` : names.length === 2 ? `Gefällt ${names[0]} und ${names[1]}` : `Gefällt ${names[0]} und ${names.length - 1} weiteren`;
+  return `<button class="sv-likes" data-sv="likers"><span class="lk-avs">${ppl.slice(0, 3).map(x => avatar(x, 'xs')).join('')}</span>${ICON.heart}<span>${esc(txt)}</span></button>`;
 }
 function heartBurst(root) {
   const box = document.createElement('div'); box.className = 'heart-burst';
@@ -1124,16 +1223,25 @@ function openChat() {
   chatIsOpen = true;
   const sheet = openSheet(`
     <div class="sheet-top chat-top">
-      <div class="grow"><h2>Gruppenchat</h2><small>${battleData().map(p => esc(p.name)).join(', ')}</small></div>
+      <span class="chat-avs">${battleData().slice(0, 4).map(p => avatar(p, 'sm')).join('')}</span>
+      <div class="grow"><h2>Battle-Chat</h2><small>${battleData().length} Mitglieder · ${battleData().map(p => esc(p.name)).join(', ')}</small></div>
       <button class="icon-btn" data-action="close-sheet" aria-label="Schließen">${ICON.close}</button>
     </div>
     ${battle.chatError === 'setup' ? `<div class="notice">Der Gruppenchat ist in Supabase noch nicht eingerichtet (SQL ausführen).</div>` : battle.chatError === 'key' ? `<div class="notice">Dieses Gerät passt nicht zu deinem Schlüssel. Importiere dein Backup vom alten Gerät.</div>` : ''}
     <div class="thread" id="thread"></div>
+    <div class="quick-emojis">${['🔥', '💪', '😂', '👏', '🍕', '😤', '🏆', '❤️'].map(e => `<button type="button" data-emoji="${e}">${e}</button>`).join('')}</div>
     <form class="chat-input" id="chat-form">
       <input id="chat-text" placeholder="Nachricht an alle …" autocomplete="off" maxlength="1000" enterkeyhint="send">
       <button class="send-btn" type="submit" aria-label="Senden">${ICON.send}</button>
     </form>`, { full: true, cls: 'chat-sheet', onClose: () => { chatIsOpen = false; clearInterval(poll); markChatRead(); } });
   const poll = setInterval(() => { if (document.visibilityState === 'visible') pullChat(); }, 4000);
+  sheet.querySelector('.quick-emojis').addEventListener('click', e => {
+    const b = e.target.closest('[data-emoji]');
+    if (!b) return;
+    const inp = sheet.querySelector('#chat-text');
+    if (!inp.value.trim()) { sendChat(b.dataset.emoji); return; }   // leeres Feld: Emoji direkt senden
+    inp.value += b.dataset.emoji;
+  });
   sheet.querySelector('#chat-form').addEventListener('submit', e => {
     e.preventDefault();
     const inp = sheet.querySelector('#chat-text'), text = inp.value.trim();
@@ -1184,7 +1292,7 @@ function renderChat() {
       <div class="bubble ${mine ? 'me' : ''} ${m.temp ? 'temp' : ''} ${m.failed ? 'failed' : ''}" ${canDel ? `data-msg="${esc(m.id)}"` : ''}>
         ${!mine && first ? `<b class="from">${esc(p.name)}${battle.admin === p.id ? ' <span class="admin-tag">Admin</span>' : ''}</b>` : ''}
         ${m.kind === 'story_reply' ? `<div class="reply-to">${thumb}<small>Antwort auf ${owner ? (owner.me ? 'deine Story' : 'die Story von ' + esc(owner.name)) : 'eine Story'}</small></div>` : ''}
-        <span>${esc(m.body)}</span><small class="t">${m.failed ? 'nicht gesendet · ' : ''}${new Date(m.created_at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}</small>
+        <span class="${/^(\p{Extended_Pictographic}|\u200d|\ufe0f|\s){1,6}$/u.test(m.body || '') ? 'big-emoji' : ''}">${esc(m.body)}</span><small class="t">${m.failed ? 'nicht gesendet · ' : ''}${new Date(m.created_at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}</small>
       </div></div>`;
     lastSender = m.sender;
   }
@@ -1223,7 +1331,7 @@ async function openMembersSheet() {
     <div class="list">${players.map(p => {
       const i = info[p.id];
       const sub = [battle.admin === p.id ? 'Admin' : '', i?.last_active ? 'zuletzt aktiv ' + timeShort(i.last_active) : '', i ? `${i.days} Tage erfasst` : ''].filter(Boolean).join(' · ');
-      return `<div class="row member">${avatar(p)}<span class="main"><b>${esc(p.name)}${p.me ? ' <span class="you">du</span>' : ''}${battle.admin === p.id ? ' <span class="admin-tag">Admin</span>' : ''}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>
+      return `<div class="row member">${avatar(p)}<span class="main"><b>${esc(p.name)}${p.me ? ' <span class="you">du</span>' : ''}${battle.admin === p.id ? ' <span class="admin-tag">Admin</span>' : ''}</b>${sub ? `<small>${esc(sub)}</small>` : ''}<span class="m-badges">${badgeIcons(p, players, 13) || '<small>noch keine Erfolge</small>'}</span></span>
         ${isAdmin() && !p.me ? `<button class="link" style="color:var(--danger);font-weight:600" data-kick="${esc(p.id)}">Entfernen</button>` : ''}</div>`;
     }).join('')}</div>
     ${isAdmin() ? `<p class="muted small" style="margin-top:12px">Tipp: Taucht jemand doppelt auf (z. B. einmal aus Safari, einmal aus der App), entferne den Eintrag, der länger nicht aktiv war.</p>` : ''}`);
@@ -1285,6 +1393,8 @@ function viewProfile() {
       <span class="edit-hint">Profil bearbeiten</span></div>
     <span class="chev">${ICON.right}</span>
   </button>
+  ${(() => { const pl = battle.team ? battleData() : [{ id: battle.member, name: settings.name, me: true, days: battleData().find(x => x.me).days }]; const me = pl.find(x => x.me); const n = badgesFor(me, pl).filter(b => b.done).length;
+    return `<div class="plist-title">Erfolge · ${n} / ${BADGES.length}</div><section class="card">${badgesGrid(me, pl)}</section>`; })()}
   <div class="plist-title">Ziele</div>
   <section class="card plist">
     ${prow('target', 'var(--orange)', 'Kalorien & Makros', fmt(settings.goal) + ' kcal', 'goals')}
@@ -1442,13 +1552,18 @@ function openInstallSheet() {
 function updateKeyboard() {
   const vv = window.visualViewport;
   if (!vv) return;
-  const kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
-  const r = document.documentElement;
-  r.style.setProperty('--kb', kb + 'px');
-  r.style.setProperty('--vvtop', Math.round(vv.offsetTop) + 'px');
-  r.classList.toggle('kb-open', kb > 120);
-  if (kb > 120) { const t = $('#thread'); if (t) t.scrollTop = t.scrollHeight; }
+  // Wie hoch ist die App wirklich? (iOS meldet innerHeight teils falsch, daher die tatsächliche Seitenhöhe)
+  const full = Math.max(document.body.getBoundingClientRect().height, window.innerHeight);
+  const open = full - vv.height > 150 && /INPUT|TEXTAREA/.test(document.activeElement?.tagName || '');
+  document.documentElement.classList.toggle('kb-open', open);
+  // Chatfenster und Story-Ansicht genau in den sichtbaren Bereich über Tastatur + Tastaturleiste legen
+  for (const el of document.querySelectorAll('.sheet.chat-sheet, .story-view')) {
+    if (open) { el.style.top = Math.round(vv.offsetTop) + 'px'; el.style.height = Math.round(vv.height - 4) + 'px'; el.style.bottom = 'auto'; }
+    else { el.style.top = ''; el.style.height = ''; el.style.bottom = ''; }
+  }
+  if (open) { const t = $('#thread'); if (t) t.scrollTop = t.scrollHeight; }
 }
+document.addEventListener('focusin', e => { if (/INPUT|TEXTAREA/.test(e.target.tagName)) { setTimeout(updateKeyboard, 50); setTimeout(updateKeyboard, 350); setTimeout(updateKeyboard, 700); } });
 window.visualViewport?.addEventListener('resize', updateKeyboard);
 window.visualViewport?.addEventListener('scroll', updateKeyboard);
 document.addEventListener('focusout', () => setTimeout(updateKeyboard, 250));
@@ -2026,6 +2141,7 @@ function toast(text, actionLabel, action) {
 /* ---------- Erfolgs-Animation ---------- */
 function flashSuccess(text = 'Gespeichert') {
   Sound.success();
+  setTimeout(checkNewBadges, 900);
   const el = document.createElement('div');
   el.className = 'flash';
   el.innerHTML = `<div class="flash-badge"><div class="sparks">${Array.from({ length: 12 }, (_, i) => `<i style="--a:${i * 30}deg;--c:${['var(--orange)', 'var(--green)', '#ffd60a'][i % 3]}"></i>`).join('')}</div><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-16"/></svg><span>${esc(text)}</span></div>`;

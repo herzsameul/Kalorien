@@ -203,7 +203,7 @@ language sql security definer set search_path = public as $$
   select s.id, s.member, s.caption, s.kcal, s.created_at,
     (select count(*)::int from battle_story_likes l where l.story_id = s.id),
     exists (select 1 from battle_story_likes l where l.story_id = s.id and l.member = p_member),
-    case when s.member = p_member then array(select l.member from battle_story_likes l where l.story_id = s.id order by l.created_at) else '{}'::text[] end
+    array(select l.member from battle_story_likes l where l.story_id = s.id order by l.created_at)
   from battle_stories s
   where s.team = p_team and p_team ~ '^[A-Za-z0-9_-]{16,64}$' and s.created_at > now() - interval '24 hours'
   order by s.created_at;
