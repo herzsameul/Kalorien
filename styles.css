@@ -444,3 +444,50 @@ svg { display: block; }
 .pe-colors { display: flex; justify-content: center; gap: 10px; margin-bottom: 16px; }
 .pe-color { width: 30px; height: 30px; border-radius: 50%; background: var(--c); transition: transform .2s var(--spring); }
 .pe-color.active { box-shadow: 0 0 0 3px var(--card), 0 0 0 5px #fff; transform: scale(1.1); }
+
+/* ---------- Stories ---------- */
+.stories { display: flex; gap: 14px; overflow-x: auto; scrollbar-width: none; margin: 0 -16px 14px; padding: 4px 16px 2px; }
+.stories::-webkit-scrollbar { display: none; }
+.story-item { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; flex: none; width: 72px; }
+.story-item > span { font-size: 12px; color: var(--text-2); max-width: 72px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.avatar.st { width: 58px; height: 58px; font-size: 20px; }
+.avatar.sm { width: 32px; height: 32px; font-size: 13px; }
+.story-ring { border-radius: 50%; padding: 5px; display: inline-grid; place-items: center; transition: transform .2s var(--spring); }
+.story-ring:active { transform: scale(.92); }
+.story-ring .avatar { box-shadow: 0 0 0 2.5px var(--bg); }
+.card .story-ring .avatar { box-shadow: 0 0 0 2.5px var(--card); }
+.card .story-ring .avatar.gold, .card .story-ring .avatar.silver, .card .story-ring .avatar.bronze { box-shadow: 0 0 0 2.5px var(--card); }
+.story-ring { position: relative; isolation: isolate; overflow: hidden; }
+.story-ring.unseen::before { content: ""; position: absolute; inset: -40%; z-index: -1; background: conic-gradient(#ff9500, #ff2d55, #bf5af2, #ff9500); animation: ringSpin 4s linear infinite; }
+.story-ring.seen { background: var(--card-3); }
+.story-ring.none { background: transparent; }
+@keyframes ringSpin { to { transform: rotate(360deg); } }
+.story-plus { position: absolute; right: 4px; top: 44px; width: 22px; height: 22px; border-radius: 50%; background: var(--orange); color: var(--orange-ink); display: grid; place-items: center; box-shadow: 0 0 0 3px var(--bg); cursor: pointer; }
+.story-plus svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; }
+.stories-hint { align-self: center; color: var(--text-2); font-size: 13px; margin: 0; max-width: 220px; }
+.pod .story-ring { margin-bottom: 8px; }
+.pod .story-ring .avatar { margin-bottom: 0; }
+.story-preview { display: block; width: 100%; max-height: 46vh; object-fit: cover; border-radius: 18px; margin-bottom: 14px; animation: pop .4s var(--spring) both; }
+
+.story-view { position: absolute; inset: 0; z-index: 90; background: #000; display: flex; flex-direction: column; opacity: 0; transform: scale(.94); transition: opacity .25s, transform .3s var(--spring); touch-action: none; }
+.story-view.show { opacity: 1; transform: none; }
+.sv-bars { display: flex; gap: 4px; padding: calc(var(--safe-t) + 8px) 10px 0; position: relative; z-index: 3; }
+.sv-bars i { flex: 1; height: 3px; border-radius: 3px; background: rgba(255,255,255,.3); overflow: hidden; }
+.sv-bars i.done b { transform: none; }
+.sv-bars b { display: block; height: 100%; background: #fff; transform-origin: left; transform: scaleX(0); }
+.sv-bars b.run { animation: svProg 5s linear forwards; }
+@keyframes svProg { to { transform: scaleX(1); } }
+.sv-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 8px 14px; position: relative; z-index: 3; }
+.sv-head b { font-size: 15px; }
+.sv-head small { color: rgba(255,255,255,.65); font-size: 13px; }
+.sv-head .grow { flex: 1; }
+.sv-btn { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; color: #fff; }
+.sv-btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.sv-img { flex: 1; display: grid; place-items: center; overflow: hidden; }
+.sv-img img { width: 100%; height: 100%; object-fit: contain; animation: svIn .35s var(--ease) both; }
+@keyframes svIn { from { opacity: 0; transform: scale(1.04); } }
+.sv-cap { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; padding: 40px 18px calc(var(--safe-b) + 22px); background: linear-gradient(transparent, rgba(0,0,0,.75)); }
+.sv-cap p { margin: 0 0 6px; font-size: 17px; font-weight: 600; }
+.sv-cap span { display: inline-block; background: rgba(255,149,0,.9); color: #000; font-weight: 700; font-size: 14px; padding: 4px 10px; border-radius: 99px; }
+.sv-tap { position: absolute; top: 90px; bottom: 90px; width: 35%; z-index: 2; }
+.sv-tap.l { left: 0; } .sv-tap.r { right: 0; width: 65%; }

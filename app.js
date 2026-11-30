@@ -3,7 +3,7 @@ import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { parseMeal } from './voice.js';
 
 /* ================= Grundlagen ================= */
-const APP_VERSION = '3.3.0';
+const APP_VERSION = '3.4.0';
 const MEALS = [
   { id: 'breakfast', label: 'Frühstück', short: 'Frühstück' },
   { id: 'lunch', label: 'Mittagessen', short: 'Mittag' },
@@ -445,7 +445,7 @@ function touchRecent(id) {
 async function rpc(fn, body) {
   const headers = { 'Content-Type': 'application/json', apikey: SUPABASE_KEY };
   if (SUPABASE_KEY.startsWith('eyJ')) headers.Authorization = 'Bearer ' + SUPABASE_KEY;
-  const r = await fetch(`${SUPABASE_URL.replace(/\/$/, '')}/rest/v1/rpc/${fn}`, { method: 'POST', headers, body: JSON.stringify(body) });
+  const r = await fetch(`${SUPABASE_URL.replace(/\/$/, '')}/rest/v1/rpc/${fn}`, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout?.(15000) });
   const text = await r.text();
   if (!r.ok) { let m = text; try { m = JSON.parse(text).message || text; } catch {} throw new Error(m); }
   return text ? JSON.parse(text) : null;
@@ -479,14 +479,15 @@ function pullBattle() {
   pulling ||= (async () => {
     await pushBattle();
     try {
-      const before = JSON.stringify([battle.rows, battle.profiles]);
+      const before = JSON.stringify([battle.rows, battle.profiles, battle.stories]);
       const rows = await rpc('battle_pull', { p_team: battle.team, p_from: shiftKey(todayKey(), -31) });
       battle.rows = rows || []; battle.synced = Date.now();
       try { // Profilbilder (falls in Supabase eingerichtet)
         const pr = await rpc('battle_profiles_get', { p_team: battle.team });
         battle.profiles = Object.fromEntries((pr || []).map(x => [x.member, { avatar: x.avatar, color: x.color }]));
       } catch {}
-      battle.changed = before !== JSON.stringify([battle.rows, battle.profiles]);
+      try { battle.stories = (await rpc('battle_story_list', { p_team: battle.team })) || []; } catch {}
+      battle.changed = before !== JSON.stringify([battle.rows, battle.profiles, battle.stories]);
     } catch { battle.error = 'Synchronisierung fehlgeschlagen'; battle.changed = true; }
     saveBattle();
     if (state.view === 'battle') {
@@ -570,14 +571,14 @@ function viewBattle() {
     <div class="card-title"><h2>Rangliste</h2><small>Tagessiege · 30 Tage</small></div>
     <div class="podium">
       ${podiumOrder.map(i => `<div class="pod pod-${i + 1}">
-        ${avatar(top[i], 'lg ' + medals[i])}
+        ${storyAvatar(top[i], 'lg ' + medals[i])}
         <div class="pod-name">${esc(top[i].name)}${top[i].me ? ' <span class="you">du</span>' : ''}</div>
         <div class="pod-pts num">${pts(top[i])}</div>
         <div class="pod-block ${medals[i]}"><span>${i + 1}</span></div>
       </div>`).join('')}
     </div>
     ${table.length > 3 ? `<ul class="rank-list">${table.slice(3).map((p, i) => `<li>
-      <span class="rk num">${i + 4}</span>${avatar(p)}<span class="nm">${pname(p)}</span><b class="num">${pts(p)}</b></li>`).join('')}</ul>` : ''}
+      <span class="rk num">${i + 4}</span>${storyAvatar(p)}<span class="nm">${pname(p)}</span><b class="num">${pts(p)}</b></li>`).join('')}</ul>` : ''}
   </section>` : '';
 
   // Heute live
@@ -587,11 +588,11 @@ function viewBattle() {
     <div class="card-title"><h2>Heute</h2><small>live · am nächsten am eigenen Ziel</small></div>
     <ul class="live">
       ${tr.map((x, i) => `<li class="${x.p.me ? 'me' : ''}">
-        <span class="rk num">${i + 1}</span>${avatar(x.p)}
+        <span class="rk num">${i + 1}</span>${storyAvatar(x.p)}
         <div class="who"><div class="nm">${pname(x.p)}</div><div class="bar"><i style="transform:scaleX(${clamp(pctOf(x.d) / 100, 0, 1)})"></i></div></div>
         <div class="kc num"><b>${fmt(x.d.kcal)}</b><small>${fmt(pctOf(x.d))} %</small></div>
       </li>`).join('')}
-      ${without.map(p => `<li class="idle"><span class="rk">–</span>${avatar(p)}<div class="who"><div class="nm">${pname(p)}</div></div><div class="kc"><small>noch nichts</small></div></li>`).join('')}
+      ${without.map(p => `<li class="idle"><span class="rk">–</span>${storyAvatar(p)}<div class="who"><div class="nm">${pname(p)}</div></div><div class="kc"><small>noch nichts</small></div></li>`).join('')}
     </ul>
     <p class="muted small" style="margin:10px 0 0">Um 0 Uhr steht der Tagessieger fest und bekommt einen Punkt.</p>
   </section>`;
@@ -607,7 +608,7 @@ function viewBattle() {
     </div>`).join('') : '<p class="hint">Noch keine abgeschlossenen Tage.</p>'}
   </section>` : '';
 
-  return head + banner + podium + today + history + `
+  return head + storiesStrip(players) + banner + podium + today + history + `
   <section class="card">
     <div class="card-title"><h2>Einladung</h2></div>
     <p class="muted small" style="margin:0 0 10px">${others ? '' : 'Noch allein hier. '}Nur wer diesen Code hat, sieht eure Tageswerte. Bis zu 5 Teilnehmer.</p>
@@ -810,6 +811,163 @@ function openWeightSheet({ key = null, past = false } = {}) {
     const old = weights[key]; delete weights[key]; saveWeights(); closeSheet(); render();
     toast('Eintrag gelöscht', 'Rückgängig', () => { weights[key] = old; saveWeights(); render(); });
   });
+}
+
+/* ---------- Stories (Essensbilder, 24 Stunden sichtbar) ---------- */
+const DAY_MS = 24 * 3600 * 1000;
+const storySeen = new Set(store.get('kt_story_seen', []));
+const storyImgs = new Map();   // id → Bild (im Speicher zwischengespeichert)
+const storiesOf = id => (battle.stories || []).filter(x => x.member === id && Date.now() - new Date(x.created_at) < DAY_MS)
+  .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+const markSeen = id => { if (!storySeen.has(id)) { storySeen.add(id); store.set('kt_story_seen', [...storySeen].slice(-300)); } };
+function timeAgo(iso) {
+  const m = Math.max(0, Math.round((Date.now() - new Date(iso)) / 60000));
+  return m < 1 ? 'gerade eben' : m < 60 ? `vor ${m} Min.` : `vor ${Math.floor(m / 60)} Std.`;
+}
+// Profilbild mit farbigem Ring, wenn die Person eine Story hat (grau, wenn schon gesehen)
+function storyAvatar(p, cls = '') {
+  const st = storiesOf(p.id);
+  if (!st.length) return avatar(p, cls);
+  const unseen = st.some(x => !storySeen.has(x.id));
+  return `<button class="story-ring ${unseen ? 'unseen' : 'seen'}" data-action="story-open" data-member="${esc(p.id)}" aria-label="Story von ${esc(p.name)}">${avatar(p, cls)}</button>`;
+}
+function storiesStrip(players) {
+  const me = players.find(p => p.me);
+  const mine = storiesOf(me.id);
+  const others = players.filter(p => !p.me && storiesOf(p.id).length)
+    .sort((a, b) => storiesOf(b.id).some(x => !storySeen.has(x.id)) - storiesOf(a.id).some(x => !storySeen.has(x.id)));
+  return `<section class="stories">
+    <div class="story-item">
+      ${mine.length ? storyAvatar(me, 'st') : `<button class="story-ring none" data-action="story-add" aria-label="Story hinzufügen">${avatar(me, 'st')}</button>`}
+      <label class="story-plus" for="story-file" aria-label="Story hinzufügen">${ICON.plus}</label>
+      <span>Deine Story</span>
+    </div>
+    ${others.map(p => `<div class="story-item">${storyAvatar(p, 'st')}<span>${esc(p.name)}</span></div>`).join('')}
+    ${!others.length ? `<p class="stories-hint">Teile ein Foto von deinem Essen – es bleibt 24 Stunden sichtbar.</p>` : ''}
+    <input type="file" id="story-file" accept="image/*" hidden>
+  </section>`;
+}
+
+// Foto verkleinern (max. 1080 px, JPEG), bis es unter ~300 KB liegt
+async function compressPhoto(file) {
+  const bmp = await createImageBitmap(file);
+  const scale = Math.min(1, 1080 / Math.max(bmp.width, bmp.height));
+  const cv = document.createElement('canvas');
+  cv.width = Math.round(bmp.width * scale); cv.height = Math.round(bmp.height * scale);
+  cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
+  let q = 0.78, url = cv.toDataURL('image/jpeg', q);
+  while (url.length > 300000 && q > 0.4) { q -= 0.1; url = cv.toDataURL('image/jpeg', q); }
+  return url;
+}
+
+async function openStoryCompose(file) {
+  if (!battle.team) { toast('Starte zuerst ein Battle'); return; }
+  let img;
+  try { img = await compressPhoto(file); } catch { toast('Bild konnte nicht geladen werden'); return; }
+  const t = totals(dayEntries(todayKey()));
+  const sheet = openSheet(`
+    <div class="sheet-top"><div class="grow"><h2>Neue Story</h2><small>24 Stunden sichtbar für dein Battle</small></div>
+      <button class="icon-btn" data-action="close-sheet" aria-label="Schließen">${ICON.close}</button></div>
+    <img class="story-preview" src="${img}" alt="Vorschau">
+    <form class="form" id="story-form" novalidate>
+      <label class="full">Text (optional)<input name="caption" maxlength="120" placeholder="z. B. Post-Workout-Bowl 💪" autocomplete="off"></label>
+      <label class="full">Kalorien (optional)<input name="kcal" inputmode="numeric" placeholder="z. B. 650"></label>
+      <p class="full muted small" style="margin:0">Heute bisher: ${fmt(t.kcal)} kcal</p>
+      <div class="full actions two-eq"><button type="button" class="btn" data-action="close-sheet">Abbrechen</button><button class="btn primary" type="submit" id="story-send">Teilen</button></div>
+    </form>`);
+  sheet.querySelector('#story-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const btn = sheet.querySelector('#story-send');
+    btn.disabled = true; btn.textContent = 'Wird geteilt …';
+    const caption = e.target.elements.caption.value.trim().slice(0, 120);
+    const kcal = Math.round(parseNum(e.target.elements.kcal.value)) || null;
+    try {
+      const id = await rpc('battle_story_add', { p_team: battle.team, p_member: battle.member, p_image: img, p_caption: caption, p_kcal: kcal });
+      storyImgs.set(id, img); markSeen(id);
+      (battle.stories ||= []).push({ id, member: battle.member, caption, kcal, created_at: new Date().toISOString() });
+      saveBattle(); closeSheet(); render(); flashSuccess('Story geteilt');
+    } catch (err) {
+      btn.disabled = false; btn.textContent = 'Teilen';
+      toast(/function|does not exist|404/i.test(err.message) ? 'Stories sind in Supabase noch nicht eingerichtet' : 'Teilen fehlgeschlagen – bitte nochmal');
+    }
+  });
+}
+
+// Story-Ansicht: Fortschrittsbalken, Tippen links/rechts, Halten = Pause, nach unten wischen = schließen
+function openStoryViewer(startMember) {
+  const players = battleData();
+  const order = [startMember, ...players.map(p => p.id).filter(id => id !== startMember && storiesOf(id).length)];
+  let mi = 0, si = 0, timer = null, t0 = 0, left = 5000, paused = false;
+  const startIdx = () => { const st = storiesOf(order[mi]); const i = st.findIndex(x => !storySeen.has(x.id)); return i < 0 ? 0 : i; };
+  si = startIdx();
+  const root = document.createElement('div');
+  root.className = 'story-view';
+  document.body.appendChild(root);
+  requestAnimationFrame(() => root.classList.add('show'));
+  const close = () => { clearTimeout(timer); root.classList.remove('show'); setTimeout(() => root.remove(), 260); if (state.view === 'battle') render(); };
+  const next = () => {
+    const st = storiesOf(order[mi]);
+    if (si < st.length - 1) si++; else if (mi < order.length - 1) { mi++; si = startIdx(); } else return close();
+    show();
+  };
+  const prev = () => {
+    if (si > 0) si--; else if (mi > 0) { mi--; si = storiesOf(order[mi]).length - 1; }
+    show();
+  };
+  const run = ms => { clearTimeout(timer); t0 = Date.now(); left = ms; timer = setTimeout(next, ms); };
+  async function show() {
+    const id = order[mi], st = storiesOf(id), s = st[si];
+    if (!s) return close();
+    const p = players.find(x => x.id === id) || { id, name: '?' };
+    markSeen(s.id);
+    root.innerHTML = `
+      <div class="sv-bars">${st.map((x, i) => `<i class="${i < si ? 'done' : ''}"><b class="${i === si ? 'run' : ''}"></b></i>`).join('')}</div>
+      <div class="sv-head">${avatar(p, 'sm')}<b>${esc(p.me ? 'Deine Story' : p.name)}</b><small>${timeAgo(s.created_at)}</small>
+        <span class="grow"></span>
+        ${p.me ? `<button class="sv-btn" data-sv="add" aria-label="Weitere Story">${ICON.plus}</button><button class="sv-btn" data-sv="del" aria-label="Story löschen">${PI.trash}</button>` : ''}
+        <button class="sv-btn" data-sv="close" aria-label="Schließen">${ICON.close}</button></div>
+      <div class="sv-img"><div class="spinner"></div></div>
+      ${s.caption || s.kcal ? `<div class="sv-cap">${s.caption ? `<p>${esc(s.caption)}</p>` : ''}${s.kcal ? `<span class="num">🔥 ${fmt(s.kcal)} kcal</span>` : ''}</div>` : ''}
+      <button class="sv-tap l" data-sv="prev" aria-label="Zurück"></button><button class="sv-tap r" data-sv="next" aria-label="Weiter"></button>`;
+    let img = storyImgs.get(s.id);
+    if (!img) {
+      try { img = safeImg(await rpc('battle_story_image', { p_team: battle.team, p_id: s.id })); if (img) storyImgs.set(s.id, img); } catch {}
+    }
+    if (!root.isConnected || storiesOf(order[mi])[si]?.id !== s.id) return;
+    root.querySelector('.sv-img').innerHTML = img ? `<img src="${img}" alt="Essensfoto">` : '<p class="muted">Bild nicht verfügbar</p>';
+    const bar = root.querySelector('.sv-bars b.run');
+    bar.style.animationDuration = '5s';
+    run(5000);
+  }
+  // Tippen, Halten, Wischen
+  let downY = null, downT = 0;
+  root.addEventListener('pointerdown', e => {
+    downY = e.clientY; downT = Date.now();
+    if (e.target.closest('.sv-btn')) return;
+    paused = true; clearTimeout(timer); left -= Date.now() - t0;
+    root.querySelector('.sv-bars b.run')?.style.setProperty('animation-play-state', 'paused');
+  });
+  root.addEventListener('pointerup', e => {
+    const dy = downY == null ? 0 : e.clientY - downY, held = Date.now() - downT;
+    downY = null;
+    const b = e.target.closest('[data-sv]');
+    if (dy > 90) return close();
+    if (b?.dataset.sv === 'close') return close();
+    if (b?.dataset.sv === 'add') { close(); $('#story-file')?.click(); return; }
+    if (b?.dataset.sv === 'del') {
+      const s = storiesOf(order[mi])[si];
+      rpc('battle_story_delete', { p_team: battle.team, p_member: battle.member, p_id: s.id }).catch(() => {});
+      battle.stories = (battle.stories || []).filter(x => x.id !== s.id); saveBattle();
+      toast('Story gelöscht');
+      return storiesOf(order[mi]).length ? show() : close();
+    }
+    if (paused && held > 250) { // nach Halten weiterlaufen lassen
+      paused = false; root.querySelector('.sv-bars b.run')?.style.setProperty('animation-play-state', 'running'); run(Math.max(300, left)); return;
+    }
+    paused = false;
+    if (b?.dataset.sv === 'prev') prev(); else next();
+  });
+  show();
 }
 
 /* ---------- Profil (Einstellungen & Sonstiges) ---------- */
@@ -1612,6 +1770,8 @@ document.addEventListener('click', e => {
     case 'goals': openGoalsSheet(); break;
     case 'name': openNameSheet(); break;
     case 'profile-edit': openProfileSheet(); break;
+    case 'story-open': openStoryViewer(el.dataset.member); break;
+    case 'story-add': $('#story-file')?.click(); break;
     case 'products': openProductsSheet(); break;
     case 'install': openInstallSheet(); break;
     case 'delete-product': {
@@ -1659,6 +1819,7 @@ document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'date-pick' && t.value) { state.date = t.value; render(); }
   if (t.id === 'import-file' && t.files?.[0]) { importData(t.files[0]); t.value = ''; }
+  if (t.id === 'story-file' && t.files?.[0]) { const f = t.files[0]; t.value = ''; openStoryCompose(f); }
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.id === 'search') e.target.blur();
