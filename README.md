@@ -1,4 +1,4 @@
-# Kalorien-Tracker mit Bruder-Battle (PWA)
+# Kalorien-Tracker mit Battle (PWA)
 
 Schlichter Kalorien- und Makro-Tracker auf Deutsch mit Barcode-Scanner (Open Food Facts)
 und einem Battle für zwei Personen: Wer jeden Tag prozentual näher am eigenen Kalorienziel liegt, gewinnt den Tag.
@@ -23,7 +23,8 @@ Er öffnet den Link, gibt seinen Namen ein → „Beitreten“.
 
 ## Dateien
 - `index.html`, `styles.css`, `app.js`: Oberfläche und Logik
-- `foods.js`: 181 Grundnahrungsmittel (pro 100 g + typische Portion)
+- `foods.js`: 182 Grundnahrungsmittel (pro 100 g, typische Portion, Stückgewichte)
+- `voice.js`: wertet gesprochenen/getippten Text aus („zwei Eier und eine Scheibe Toast“), läuft auf dem Gerät
 - `config.js`: Supabase-Zugang
 - `supabase.sql`: Tabelle und Funktionen für das Battle
 - `sw.js`, `manifest.webmanifest`, `icons/`: PWA (installierbar, offline nutzbar)

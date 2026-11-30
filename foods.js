@@ -89,6 +89,7 @@ const RAW = {
     ['Putenbrust, roh', 107, 24, 0, 1, '1 Filet', 150, '🦃', 'pute truthahn'],
     ['Rinderhack, roh', 250, 18, 0, 20, '1 Portion', 125, '🥩', 'hackfleisch'],
     ['Gemischtes Hackfleisch, roh', 260, 18, 0, 21, '1 Portion', 125, '🥩', 'hack'],
+    ['Rindersteak, gebraten', 180, 28, 0, 7, '1 Steak', 160, '🥩', 'steak rind hüftsteak'],
     ['Rindersteak, roh', 120, 22, 0, 3.5, '1 Steak', 200, '🥩', 'rind hüftsteak'],
     ['Schweineschnitzel, roh', 110, 22, 0, 2, '1 Schnitzel', 150, '🥩', 'schwein'],
     ['Lachs, roh', 200, 20, 0, 13, '1 Filet', 125, '🐟', 'fisch'],
@@ -203,7 +204,51 @@ const RAW = {
   ]],
 };
 
+// Stückgewichte (geprüft, essbarer Anteil): Name → [Gramm pro Stück, Einzahl, Mehrzahl]
+// Alles, was hier steht, wird standardmäßig in Stück gezählt; alles andere in Gramm.
+const PIECES = {
+  'Apfel': [150, 'Apfel', 'Äpfel'], 'Banane': [120, 'Banane', 'Bananen'], 'Birne': [160, 'Birne', 'Birnen'],
+  'Orange': [150, 'Orange', 'Orangen'], 'Mandarine': [60, 'Mandarine', 'Mandarinen'], 'Kiwi': [70, 'Kiwi', 'Kiwis'],
+  'Pfirsich': [130, 'Pfirsich', 'Pfirsiche'], 'Pflaume': [35, 'Pflaume', 'Pflaumen'], 'Avocado': [150, 'Avocado', 'Avocados'],
+  'Datteln, getrocknet': [8, 'Dattel', 'Datteln'], 'Zitrone': [60, 'Zitrone', 'Zitronen'], 'Mango': [200, 'Mango', 'Mangos'],
+  'Tomate': [100, 'Tomate', 'Tomaten'], 'Karotte': [70, 'Karotte', 'Karotten'], 'Paprika': [150, 'Paprika', 'Paprika'],
+  'Zucchini': [200, 'Zucchini', 'Zucchini'], 'Zwiebel': [80, 'Zwiebel', 'Zwiebeln'], 'Knoblauch': [4, 'Zehe', 'Zehen'],
+  'Kartoffeln, gekocht': [100, 'Kartoffel', 'Kartoffeln'], 'Süßkartoffel': [200, 'Süßkartoffel', 'Süßkartoffeln'],
+  'Aubergine': [300, 'Aubergine', 'Auberginen'],
+  'Toastbrot': [25, 'Scheibe', 'Scheiben'], 'Vollkornbrot': [50, 'Scheibe', 'Scheiben'], 'Mischbrot': [45, 'Scheibe', 'Scheiben'],
+  'Knäckebrot': [10, 'Scheibe', 'Scheiben'], 'Brötchen': [60, 'Brötchen', 'Brötchen'], 'Vollkornbrötchen': [70, 'Brötchen', 'Brötchen'],
+  'Laugenbrezel': [80, 'Brezel', 'Brezeln'], 'Reiswaffel': [8, 'Waffel', 'Waffeln'], 'Tortilla-Wrap': [60, 'Wrap', 'Wraps'],
+  'Hähnchenbrust, roh': [150, 'Filet', 'Filets'], 'Hähnchenbrust, gebraten': [120, 'Filet', 'Filets'],
+  'Hähnchenschenkel, gebraten': [150, 'Schenkel', 'Schenkel'], 'Putenbrust, roh': [150, 'Filet', 'Filets'],
+  'Rindersteak, roh': [200, 'Steak', 'Steaks'], 'Rindersteak, gebraten': [160, 'Steak', 'Steaks'],
+  'Schweineschnitzel, roh': [150, 'Schnitzel', 'Schnitzel'], 'Lachs, roh': [125, 'Filet', 'Filets'], 'Kabeljau': [125, 'Filet', 'Filets'],
+  'Thunfisch (Dose, eigener Saft)': [140, 'Dose', 'Dosen'],
+  'Kochschinken': [25, 'Scheibe', 'Scheiben'], 'Salami': [8, 'Scheibe', 'Scheiben'], 'Putenaufschnitt': [15, 'Scheibe', 'Scheiben'],
+  'Bratwurst': [100, 'Bratwurst', 'Bratwürste'], 'Wiener Würstchen': [50, 'Würstchen', 'Würstchen'], 'Bacon / Speck': [10, 'Scheibe', 'Scheiben'],
+  'Ei': [60, 'Ei', 'Eier'], 'Eiklar': [33, 'Eiklar', 'Eiklar'], 'Spiegelei': [60, 'Spiegelei', 'Spiegeleier'],
+  'Joghurt natur 3,5 %': [150, 'Becher', 'Becher'], 'Skyr': [150, 'Becher', 'Becher'], 'Magerquark': [250, 'Packung', 'Packungen'],
+  'Körniger Frischkäse': [200, 'Becher', 'Becher'], 'Gouda': [25, 'Scheibe', 'Scheiben'], 'Emmentaler': [25, 'Scheibe', 'Scheiben'],
+  'Mozzarella': [125, 'Kugel', 'Kugeln'],
+  'Olivenöl': [10, 'EL', 'EL'], 'Rapsöl': [10, 'EL', 'EL'], 'Kokosöl': [10, 'EL', 'EL'], 'Erdnussbutter': [15, 'EL', 'EL'],
+  'Chiasamen': [10, 'EL', 'EL'], 'Leinsamen': [10, 'EL', 'EL'],
+  'Cola': [330, 'Dose', 'Dosen'], 'Cola Zero / Light': [330, 'Dose', 'Dosen'], 'Energy Drink': [250, 'Dose', 'Dosen'],
+  'Bier': [500, 'Flasche', 'Flaschen'], 'Rotwein': [200, 'Glas', 'Gläser'], 'Orangensaft': [200, 'Glas', 'Gläser'],
+  'Apfelsaft': [200, 'Glas', 'Gläser'], 'Apfelschorle': [300, 'Glas', 'Gläser'], 'Kaffee, schwarz': [200, 'Tasse', 'Tassen'],
+  'Cappuccino': [200, 'Tasse', 'Tassen'], 'Latte Macchiato': [300, 'Glas', 'Gläser'], 'Smoothie': [250, 'Flasche', 'Flaschen'],
+  'Whey-Proteinpulver': [30, 'Messlöffel', 'Messlöffel'],
+  'Croissant': [60, 'Croissant', 'Croissants'], 'Muffin': [80, 'Muffin', 'Muffins'], 'Apfelkuchen': [120, 'Stück', 'Stück'],
+  'Butterkekse': [5, 'Keks', 'Kekse'], 'Vanilleeis': [50, 'Kugel', 'Kugeln'], 'Schokopudding': [125, 'Becher', 'Becher'],
+  'Honig': [8, 'TL', 'TL'], 'Zucker': [4, 'TL', 'TL'], 'Müsliriegel': [25, 'Riegel', 'Riegel'], 'Proteinriegel': [50, 'Riegel', 'Riegel'],
+  'Vollmilchschokolade': [25, 'Riegel', 'Riegel'], 'Zartbitterschokolade 70 %': [25, 'Riegel', 'Riegel'],
+  'Pizza Margherita': [350, 'Pizza', 'Pizzen'], 'Döner Kebab': [350, 'Döner', 'Döner'], 'Cheeseburger': [120, 'Burger', 'Burger'],
+  'Wiener Schnitzel, paniert': [150, 'Schnitzel', 'Schnitzel'], 'Frikadelle': [80, 'Frikadelle', 'Frikadellen'],
+  'Pfannkuchen': [80, 'Pfannkuchen', 'Pfannkuchen'], 'Sushi (Maki)': [25, 'Stück', 'Stück'], 'Tofu, natur': [200, 'Packung', 'Packungen'],
+  'Ketchup': [15, 'EL', 'EL'], 'Mayonnaise': [15, 'EL', 'EL'], 'Senf': [5, 'TL', 'TL'], 'Pesto': [15, 'EL', 'EL'],
+  'Mais (Dose)': [140, 'Dose', 'Dosen'], 'Kichererbsen (Dose, abgetropft)': [240, 'Dose', 'Dosen'], 'Kidneybohnen (Dose)': [250, 'Dose', 'Dosen'],
+};
+
 export const FOODS = [];
+
 for (const [category, [catEmoji, items]] of Object.entries(RAW)) {
   for (const [name, kcal, p, c, f, portionLabel, portionG, emoji, keywords] of items) {
     FOODS.push({
@@ -214,7 +259,8 @@ for (const [category, [catEmoji, items]] of Object.entries(RAW)) {
       emoji: emoji || catEmoji,
       keywords: keywords || '',
       kcal, p, c, f,
-      portions: [{ label: portionLabel, g: portionG }],
+      portions: [{ label: portionLabel, g: PIECES[name] ? PIECES[name][0] : portionG }],
+      ...(PIECES[name] ? { unit: 'piece', pieceG: PIECES[name][0], pieceName: PIECES[name][1], pieceNamePl: PIECES[name][2] } : { unit: 'gram' }),
     });
   }
 }

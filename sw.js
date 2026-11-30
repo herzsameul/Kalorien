@@ -1,9 +1,9 @@
 // Service Worker: App-Shell offline verfügbar machen, Produktbilder zwischenspeichern.
-const VERSION = 'v2.3.0';
+const VERSION = 'v3.0.0';
 const SHELL = `kalorien-shell-${VERSION}`;
 const IMAGES = 'kalorien-images';
 const ASSETS = [
-  './', 'index.html', 'styles.css', 'app.js', 'foods.js', 'config.js', 'manifest.webmanifest',
+  './', 'index.html', 'styles.css', 'app.js', 'foods.js', 'voice.js', 'config.js', 'manifest.webmanifest',
   'lib/zxing-reader.js', 'lib/zxing_reader.wasm',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
