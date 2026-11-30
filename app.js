@@ -3,7 +3,7 @@ import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { parseMeal } from './voice.js';
 
 /* ================= Grundlagen ================= */
-const APP_VERSION = '3.4.0';
+const APP_VERSION = '3.5.0';
 const MEALS = [
   { id: 'breakfast', label: 'Frühstück', short: 'Frühstück' },
   { id: 'lunch', label: 'Mittagessen', short: 'Mittag' },
@@ -73,6 +73,9 @@ const saveBattle = () => store.set('kt_battle', battle);
 const savePending = () => store.set('kt_pending', [...pending]);
 const saveWeights = () => store.set('kt_weight', weights);
 if (!battle.member) { battle.member = crypto.randomUUID ? crypto.randomUUID() : uid() + uid(); saveBattle(); }
+if (!battle.key) { battle.key = Array.from(crypto.getRandomValues(new Uint8Array(24)), b => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'[b & 63]).join(''); saveBattle(); }
+const authArgs = () => ({ p_team: battle.team, p_member: battle.member, p_key: battle.key });
+const isAdmin = () => !!battle.admin && battle.admin === battle.member;
 
 if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 
@@ -114,6 +117,7 @@ function render() {
     v.classList.add('pod-in'); setTimeout(() => v.classList.remove('pod-in'), 1000);
   }
   v.querySelectorAll('[data-count]').forEach(countUp);
+  updateBadges();
   // Ring und Balken animiert auf ihren Zielwert bringen
   requestAnimationFrame(() => requestAnimationFrame(() => {
     v.querySelectorAll('[data-dash]').forEach(c => { c.style.strokeDashoffset = c.dataset.dash; });
@@ -155,6 +159,9 @@ const ICON = {
   search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
   barcode: '<svg viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M10 8v8M13 8v8M17 8v8"/></svg>',
   refresh: '<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg>',
+  send: '<svg viewBox="0 0 24 24"><path d="M21 3L10 14M21 3l-7 18-4-7-7-4z"/></svg>',
+  heart: '<svg viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.6-9.3-9.3C1.5 8 3.6 4.5 7.2 4.5c2 0 3.6 1.1 4.8 2.8 1.2-1.7 2.8-2.8 4.8-2.8 3.6 0 5.7 3.5 4.5 6.7-1.8 4.7-9.3 9.3-9.3 9.3z"/></svg>',
+  chat: '<svg viewBox="0 0 24 24"><path d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.4A8.5 8.5 0 1 1 21 12z"/></svg>',
   mic: '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
 };
 
@@ -470,6 +477,7 @@ async function pushBattle() {
     battle.error = '';
     if (battle.profileDirty) pushProfile();
   } catch (e) {
+    if (/kicked/i.test(e.message)) { leaveKicked(); return; }
     battle.error = /team full/i.test(e.message) ? 'Dieses Battle ist voll (max. 5 Teilnehmer).' : 'Synchronisierung fehlgeschlagen';
   } finally { pushing = false; }
 }
@@ -486,7 +494,9 @@ function pullBattle() {
         const pr = await rpc('battle_profiles_get', { p_team: battle.team });
         battle.profiles = Object.fromEntries((pr || []).map(x => [x.member, { avatar: x.avatar, color: x.color }]));
       } catch {}
-      try { battle.stories = (await rpc('battle_story_list', { p_team: battle.team })) || []; } catch {}
+      try { battle.stories = (await rpc('battle_story_list2', { p_team: battle.team, p_member: battle.member })) || []; }
+      catch { try { battle.stories = (await rpc('battle_story_list', { p_team: battle.team })) || []; } catch {} }
+      try { battle.admin = (await rpc('battle_admin_get', { p_team: battle.team })) || ''; battle.adminSetup = true; } catch { battle.adminSetup = false; }
       battle.changed = before !== JSON.stringify([battle.rows, battle.profiles, battle.stories]);
     } catch { battle.error = 'Synchronisierung fehlgeschlagen'; battle.changed = true; }
     saveBattle();
@@ -541,7 +551,10 @@ function avatar(p, cls = '') {
 }
 
 function viewBattle() {
-  const head = `<header class="page-head row-head"><h1>Battle</h1>${battle.team ? `<button class="icon-btn" data-action="battle-refresh" aria-label="Aktualisieren">${ICON.refresh}</button>` : ''}</header>`;
+  const head = `<header class="page-head row-head"><h1>Battle</h1>${battle.team ? `<div class="head-btns">
+    <button class="icon-btn" data-action="battle-refresh" aria-label="Aktualisieren">${ICON.refresh}</button>
+    <button class="icon-btn msg-btn" data-action="chat" aria-label="Gruppenchat">${ICON.chat}<span class="badge" data-unread hidden></span></button>
+  </div>` : ''}</header>`;
   if (!BATTLE_ON) return head + `<p class="hint">Das Battle ist noch nicht eingerichtet: In <code>config.js</code> fehlt der Supabase-Zugang.</p>`;
   if (!battle.team) return head + `<section class="card">${battleSetup()}</section>`;
 
@@ -820,6 +833,10 @@ const storyImgs = new Map();   // id → Bild (im Speicher zwischengespeichert)
 const storiesOf = id => (battle.stories || []).filter(x => x.member === id && Date.now() - new Date(x.created_at) < DAY_MS)
   .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
 const markSeen = id => { if (!storySeen.has(id)) { storySeen.add(id); store.set('kt_story_seen', [...storySeen].slice(-300)); } };
+function timeShort(iso) {
+  const d = new Date(iso), k = dateKey(d);
+  return k === todayKey() ? d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : k === shiftKey(todayKey(), -1) ? 'gestern' : d.toLocaleDateString('de-DE', { day: 'numeric', month: 'short' });
+}
 function timeAgo(iso) {
   const m = Math.max(0, Math.round((Date.now() - new Date(iso)) / 60000));
   return m < 1 ? 'gerade eben' : m < 60 ? `vor ${m} Min.` : `vor ${Math.floor(m / 60)} Std.`;
@@ -915,6 +932,8 @@ function openStoryViewer(startMember) {
     show();
   };
   const run = ms => { clearTimeout(timer); t0 = Date.now(); left = ms; timer = setTimeout(next, ms); };
+  const pause = () => { if (paused) return; paused = true; clearTimeout(timer); left -= Date.now() - t0; root.querySelector('.sv-bars b.run')?.style.setProperty('animation-play-state', 'paused'); };
+  const resume = () => { if (!paused) return; paused = false; root.querySelector('.sv-bars b.run')?.style.setProperty('animation-play-state', 'running'); run(Math.max(300, left)); };
   async function show() {
     const id = order[mi], st = storiesOf(id), s = st[si];
     if (!s) return close();
@@ -924,11 +943,32 @@ function openStoryViewer(startMember) {
       <div class="sv-bars">${st.map((x, i) => `<i class="${i < si ? 'done' : ''}"><b class="${i === si ? 'run' : ''}"></b></i>`).join('')}</div>
       <div class="sv-head">${avatar(p, 'sm')}<b>${esc(p.me ? 'Deine Story' : p.name)}</b><small>${timeAgo(s.created_at)}</small>
         <span class="grow"></span>
-        ${p.me ? `<button class="sv-btn" data-sv="add" aria-label="Weitere Story">${ICON.plus}</button><button class="sv-btn" data-sv="del" aria-label="Story löschen">${PI.trash}</button>` : ''}
+        ${p.me ? `<button class="sv-btn" data-sv="add" aria-label="Weitere Story">${ICON.plus}</button>` : ''}
+        ${p.me || isAdmin() ? `<button class="sv-btn" data-sv="del" aria-label="Story löschen">${PI.trash}</button>` : ''}
         <button class="sv-btn" data-sv="close" aria-label="Schließen">${ICON.close}</button></div>
       <div class="sv-img"><div class="spinner"></div></div>
-      ${s.caption || s.kcal ? `<div class="sv-cap">${s.caption ? `<p>${esc(s.caption)}</p>` : ''}${s.kcal ? `<span class="num">🔥 ${fmt(s.kcal)} kcal</span>` : ''}</div>` : ''}
-      <button class="sv-tap l" data-sv="prev" aria-label="Zurück"></button><button class="sv-tap r" data-sv="next" aria-label="Weiter"></button>`;
+      <button class="sv-tap l" data-sv="prev" aria-label="Zurück"></button><button class="sv-tap r" data-sv="next" aria-label="Weiter"></button>
+      <div class="sv-foot">
+        ${s.caption || s.kcal ? `<div class="sv-cap">${s.caption ? `<p>${esc(s.caption)}</p>` : ''}${s.kcal ? `<span class="num">🔥 ${fmt(s.kcal)} kcal</span>` : ''}</div>` : ''}
+        ${p.me
+          ? `<div class="sv-likes">${ICON.heart}<span>${s.likes ? `Gefällt ${esc((s.likers || []).map(lid => players.find(x => x.id === lid)?.name || '?').join(', ') || s.likes + ' Personen')}` : 'Noch keine Likes'}</span></div>`
+          : `<form class="sv-bottom" data-sv-form><input class="sv-reply" placeholder="Antworten im Gruppenchat …" enterkeyhint="send" maxlength="500" autocomplete="off">
+             <button type="button" class="sv-like ${s.liked ? 'on' : ''}" data-sv="like" aria-label="Gefällt mir">${ICON.heart}</button></form>`}
+      </div>`;
+    const reply = root.querySelector('.sv-reply');
+    if (reply) {
+      reply.addEventListener('focus', pause);
+      reply.addEventListener('blur', () => { if (!reply.dataset.sent) resume(); });
+      root.querySelector('[data-sv-form]').addEventListener('submit', async e => {
+        e.preventDefault();
+        const text = reply.value.trim();
+        if (!text) return;
+        reply.dataset.sent = '1'; reply.value = ''; reply.blur();
+        const ok = await sendChat(text, s.id);
+        toast(ok ? 'Im Gruppenchat geantwortet' : 'Senden fehlgeschlagen');
+        resume();
+      });
+    }
     let img = storyImgs.get(s.id);
     if (!img) {
       try { img = safeImg(await rpc('battle_story_image', { p_team: battle.team, p_id: s.id })); if (img) storyImgs.set(s.id, img); } catch {}
@@ -943,7 +983,7 @@ function openStoryViewer(startMember) {
   let downY = null, downT = 0;
   root.addEventListener('pointerdown', e => {
     downY = e.clientY; downT = Date.now();
-    if (e.target.closest('.sv-btn')) return;
+    if (e.target.closest('.sv-btn, .sv-foot')) return;
     paused = true; clearTimeout(timer); left -= Date.now() - t0;
     root.querySelector('.sv-bars b.run')?.style.setProperty('animation-play-state', 'paused');
   });
@@ -951,12 +991,24 @@ function openStoryViewer(startMember) {
     const dy = downY == null ? 0 : e.clientY - downY, held = Date.now() - downT;
     downY = null;
     const b = e.target.closest('[data-sv]');
+    if (b?.dataset.sv === 'like') {
+      const s = storiesOf(order[mi])[si];
+      s.liked = !s.liked; s.likes = Math.max(0, (s.likes || 0) + (s.liked ? 1 : -1));
+      b.classList.toggle('on', s.liked); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop');
+      if (s.liked) heartBurst(root);
+      navigator.vibrate?.(15);
+      rpc('battle_story_like', { ...authArgs(), p_story: s.id, p_like: s.liked }).then(() => pullChat()).catch(() => toast('Like nicht gespeichert – Supabase-Einrichtung fehlt?'));
+      saveBattle();
+      return;
+    }
+    if (e.target.closest('.sv-foot')) return;
     if (dy > 90) return close();
     if (b?.dataset.sv === 'close') return close();
     if (b?.dataset.sv === 'add') { close(); $('#story-file')?.click(); return; }
     if (b?.dataset.sv === 'del') {
       const s = storiesOf(order[mi])[si];
-      rpc('battle_story_delete', { p_team: battle.team, p_member: battle.member, p_id: s.id }).catch(() => {});
+      (s.member === battle.member ? rpc('battle_story_delete', { p_team: battle.team, p_member: battle.member, p_id: s.id })
+        : rpc('battle_story_remove', { ...authArgs(), p_story: s.id })).catch(() => toast('Löschen fehlgeschlagen'));
       battle.stories = (battle.stories || []).filter(x => x.id !== s.id); saveBattle();
       toast('Story gelöscht');
       return storiesOf(order[mi]).length ? show() : close();
@@ -968,6 +1020,182 @@ function openStoryViewer(startMember) {
     if (b?.dataset.sv === 'prev') prev(); else next();
   });
   show();
+}
+
+function heartBurst(root) {
+  const box = document.createElement('div'); box.className = 'heart-burst';
+  box.innerHTML = ICON.heart + Array.from({ length: 6 }, (_, i) => `<i style="--a:${-60 + i * 24}deg;--d:${i * 40}ms">${ICON.heart}</i>`).join('');
+  root.appendChild(box); setTimeout(() => box.remove(), 1000);
+}
+
+/* ---------- Gruppenchat (alle im Battle) ---------- */
+const chatMsgs = () => (battle.chat || []);
+const chatUnread = () => chatMsgs().filter(m => m.sender !== battle.member && m.created_at > (battle.chatRead || '')).length;
+let chatPulling = null, chatIsOpen = false;
+// Neue Nachrichten holen; „full“ lädt die letzten 14 Tage neu (gelöschte Nachrichten verschwinden dann)
+function pullChat(full = false) {
+  if (!BATTLE_ON || !battle.team || !navigator.onLine) return Promise.resolve();
+  chatPulling ||= (async () => {
+    const since = full || !battle.chatSince ? new Date(Date.now() - 14 * DAY_MS).toISOString() : new Date(new Date(battle.chatSince) - 5000).toISOString();
+    try {
+      const rows = (await rpc('battle_chat_list', { ...authArgs(), p_since: since })) || [];
+      const keep = chatMsgs().filter(m => !m.temp && (full ? m.created_at < since : true));
+      const map = new Map(keep.map(m => [m.id, m]));
+      for (const r of rows) map.set(r.id, r);
+      battle.chat = [...map.values()].sort((a, b) => a.created_at.localeCompare(b.created_at)).slice(-500);
+      battle.chatSince = rows.reduce((t, r) => (r.created_at > t ? r.created_at : t), battle.chatSince || '');
+      battle.chatError = '';
+      saveBattle();
+    } catch (e) {
+      battle.chatError = /kicked/i.test(e.message) ? 'kicked' : /wrong key/i.test(e.message) ? 'key' : /does not exist|function|404/i.test(e.message) ? 'setup' : 'net';
+      if (battle.chatError === 'kicked') leaveKicked();
+    }
+    updateBadges();
+    if (chatIsOpen) renderChat();
+  })().finally(() => { chatPulling = null; });
+  return chatPulling;
+}
+async function sendChat(text, storyId = null) {
+  const temp = { id: 'tmp-' + uid(), temp: true, sender: battle.member, kind: storyId ? 'story_reply' : 'text', body: text, story_id: storyId, created_at: new Date().toISOString() };
+  (battle.chat ||= []).push(temp);
+  if (chatIsOpen) renderChat();
+  try {
+    temp.id = await rpc('battle_chat_send', { ...authArgs(), p_body: text, p_story: storyId });
+    delete temp.temp; saveBattle();
+    if (chatIsOpen) renderChat();
+    return true;
+  } catch { temp.failed = true; if (chatIsOpen) renderChat(); return false; }
+}
+function updateBadges() {
+  const n = chatIsOpen ? 0 : chatUnread();
+  document.querySelectorAll('[data-unread]').forEach(b => { b.hidden = !n; b.textContent = n > 9 ? '9+' : n; });
+  const tab = document.querySelector('.tab[data-view="battle"]');
+  if (tab) { let d = tab.querySelector('.tab-dot'); if (!d) { d = document.createElement('i'); d.className = 'tab-dot'; tab.appendChild(d); } d.hidden = !n; }
+}
+function openChat() {
+  chatIsOpen = true;
+  const sheet = openSheet(`
+    <div class="sheet-top chat-top">
+      <div class="grow"><h2>Gruppenchat</h2><small>${battleData().map(p => esc(p.name)).join(', ')}</small></div>
+      <button class="icon-btn" data-action="close-sheet" aria-label="Schließen">${ICON.close}</button>
+    </div>
+    ${battle.chatError === 'setup' ? `<div class="notice">Der Gruppenchat ist in Supabase noch nicht eingerichtet (SQL ausführen).</div>` : battle.chatError === 'key' ? `<div class="notice">Dieses Gerät passt nicht zu deinem Schlüssel. Importiere dein Backup vom alten Gerät.</div>` : ''}
+    <div class="thread" id="thread"></div>
+    <form class="chat-input" id="chat-form">
+      <input id="chat-text" placeholder="Nachricht an alle …" autocomplete="off" maxlength="1000" enterkeyhint="send">
+      <button class="send-btn" type="submit" aria-label="Senden">${ICON.send}</button>
+    </form>`, { full: true, onClose: () => { chatIsOpen = false; clearInterval(poll); markChatRead(); } });
+  const poll = setInterval(() => { if (document.visibilityState === 'visible') pullChat(); }, 4000);
+  sheet.querySelector('#chat-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const inp = sheet.querySelector('#chat-text'), text = inp.value.trim();
+    if (!text) return;
+    inp.value = ''; inp.focus();
+    sendChat(text);
+  });
+  sheet.querySelector('#thread').addEventListener('click', e => {
+    const b = e.target.closest('[data-msg]');
+    if (!b) return;
+    const m = chatMsgs().find(x => x.id === b.dataset.msg);
+    if (!m || m.temp || !(m.sender === battle.member || isAdmin())) return;
+    askConfirm('Nachricht löschen?', m.sender === battle.member ? 'Die Nachricht wird für alle entfernt.' : 'Als Admin entfernst du diese Nachricht für alle.', 'Löschen').then(async ok => {
+      if (ok) {
+        battle.chat = chatMsgs().filter(x => x.id !== m.id); saveBattle();
+        rpc('battle_chat_delete', { ...authArgs(), p_id: m.id }).catch(() => toast('Löschen fehlgeschlagen'));
+      }
+      openChat();
+    });
+  });
+  markChatRead(); renderChat(); updateBadges();
+  pullChat(true);
+}
+function markChatRead() { const last = chatMsgs().filter(m => !m.temp).pop(); if (last && last.created_at > (battle.chatRead || '')) { battle.chatRead = last.created_at; saveBattle(); } updateBadges(); }
+function renderChat() {
+  const box = $('#thread');
+  if (!box) return;
+  const players = battleData();
+  const who = id => players.find(p => p.id === id) || { id, name: 'Ehemaliges Mitglied' };
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  let lastDay = '', lastSender = '', html = '';
+  for (const m of chatMsgs()) {
+    const day = dateKey(new Date(m.created_at));
+    if (day !== lastDay) { html += `<div class="day-sep">${dayLabel(day)}</div>`; lastDay = day; lastSender = ''; }
+    const p = who(m.sender), mine = m.sender === battle.member;
+    const story = m.story_id ? (battle.stories || []).find(x => x.id === m.story_id) : null;
+    const owner = story ? who(story.member) : null;
+    const thumb = m.story_id ? `<img class="st-thumb" data-story-thumb="${esc(m.story_id)}" alt="">` : '';
+    const canDel = !m.temp && (mine || isAdmin());
+    if (m.kind === 'like') {
+      html += `<div class="sys" ${canDel ? `data-msg="${esc(m.id)}"` : ''}>${thumb}<span>${ICON.heart} ${mine ? 'Du hast' : esc(p.name) + ' hat'} ${owner ? (owner.me ? 'deine' : esc(owner.name) + 's') : 'eine'} Story geliked</span></div>`;
+      lastSender = '';
+      continue;
+    }
+    const first = lastSender !== m.sender;
+    html += `<div class="msg-row ${mine ? 'me' : ''} ${first ? 'first' : ''}">
+      ${!mine ? (first ? avatar(p, 'sm') : '<span class="av-gap"></span>') : ''}
+      <div class="bubble ${mine ? 'me' : ''} ${m.temp ? 'temp' : ''} ${m.failed ? 'failed' : ''}" ${canDel ? `data-msg="${esc(m.id)}"` : ''}>
+        ${!mine && first ? `<b class="from">${esc(p.name)}${battle.admin === p.id ? ' <span class="admin-tag">Admin</span>' : ''}</b>` : ''}
+        ${m.kind === 'story_reply' ? `<div class="reply-to">${thumb}<small>Antwort auf ${owner ? (owner.me ? 'deine Story' : 'die Story von ' + esc(owner.name)) : 'eine Story'}</small></div>` : ''}
+        <span>${esc(m.body)}</span><small class="t">${m.failed ? 'nicht gesendet · ' : ''}${new Date(m.created_at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}</small>
+      </div></div>`;
+    lastSender = m.sender;
+  }
+  box.innerHTML = html || `<p class="hint center" style="margin-top:30px">Noch keine Nachrichten. Schreib die erste 👋</p>`;
+  if (atBottom || !box.dataset.init) { box.scrollTop = box.scrollHeight; box.dataset.init = '1'; }
+  markChatRead();
+  box.querySelectorAll('[data-story-thumb]').forEach(async img => {
+    const sid = img.dataset.storyThumb;
+    let src = storyImgs.get(sid);
+    if (!src && (battle.stories || []).some(x => x.id === sid)) {
+      try { src = safeImg(await rpc('battle_story_image', { p_team: battle.team, p_id: sid })); if (src) storyImgs.set(sid, src); } catch {}
+    }
+    if (src) img.src = src; else img.remove();
+  });
+}
+setInterval(() => { if (document.visibilityState === 'visible' && !chatIsOpen) pullChat(); }, 30000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pullChat(); });
+
+/* ---------- Mitglieder & Admin ---------- */
+function leaveKicked() {
+  battle.team = ''; battle.rows = []; battle.chat = []; battle.stories = []; battle.admin = ''; battle.chatSince = '';
+  saveBattle(); pending = new Set(); savePending();
+  render();
+  toast('Du wurdest vom Admin aus dem Battle entfernt.');
+}
+async function openMembersSheet() {
+  const players = battleData();
+  let info = {};
+  if (isAdmin()) { try { info = Object.fromEntries(((await rpc('battle_admin_members', authArgs())) || []).map(r => [r.member, r])); } catch {} }
+  const sheet = openSheet(`
+    <div class="sheet-top"><div class="grow"><h2>Mitglieder</h2><small>${players.length} im Battle${isAdmin() ? ' · du bist Admin' : ''}</small></div>
+      <button class="icon-btn" data-action="close-sheet" aria-label="Schließen">${ICON.close}</button></div>
+    ${!battle.adminSetup ? `<div class="notice">Admin-Funktionen sind in Supabase noch nicht eingerichtet (SQL ausführen).</div>`
+      : !battle.admin ? `<div class="notice">Dieses Battle hat noch keinen Admin. Der Admin kann Mitglieder entfernen und Stories oder Nachrichten löschen.</div>
+        <button class="btn primary block" id="claim-admin" style="margin-bottom:14px">Mich als Admin festlegen</button>` : ''}
+    <div class="list">${players.map(p => {
+      const i = info[p.id];
+      const sub = [battle.admin === p.id ? 'Admin' : '', i?.last_active ? 'zuletzt aktiv ' + timeShort(i.last_active) : '', i ? `${i.days} Tage erfasst` : ''].filter(Boolean).join(' · ');
+      return `<div class="row member">${avatar(p)}<span class="main"><b>${esc(p.name)}${p.me ? ' <span class="you">du</span>' : ''}${battle.admin === p.id ? ' <span class="admin-tag">Admin</span>' : ''}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>
+        ${isAdmin() && !p.me ? `<button class="link" style="color:var(--danger);font-weight:600" data-kick="${esc(p.id)}">Entfernen</button>` : ''}</div>`;
+    }).join('')}</div>
+    ${isAdmin() ? `<p class="muted small" style="margin-top:12px">Tipp: Taucht jemand doppelt auf (z. B. einmal aus Safari, einmal aus der App), entferne den Eintrag, der länger nicht aktiv war.</p>` : ''}`);
+  sheet.querySelector('#claim-admin')?.addEventListener('click', async () => {
+    try { await rpc('battle_admin_claim', authArgs()); battle.admin = battle.member; saveBattle(); flashSuccess('Du bist jetzt Admin'); openMembersSheet(); render(); }
+    catch (e) { toast(/admin exists/i.test(e.message) ? 'Es gibt schon einen Admin' : 'Hat nicht geklappt'); }
+  });
+  sheet.addEventListener('click', e => {
+    const k = e.target.closest('[data-kick]');
+    if (!k) return;
+    const p = players.find(x => x.id === k.dataset.kick);
+    askConfirm(`${p.name} entfernen?`, 'Die Person verliert den Zugang zum Battle. Ihre Tageswerte, Stories und Nachrichten werden aus dem Battle gelöscht. Dieses Gerät kann nicht mehr beitreten.', 'Entfernen').then(async ok => {
+      if (!ok) return openMembersSheet();
+      try {
+        await rpc('battle_admin_kick', { ...authArgs(), p_target: p.id });
+        battle.rows = battle.rows.filter(r => r.member !== p.id); battle.stories = (battle.stories || []).filter(s => s.member !== p.id);
+        saveBattle(); render(); flashSuccess(`${p.name} entfernt`); openMembersSheet();
+      } catch { toast('Entfernen fehlgeschlagen'); openMembersSheet(); }
+    });
+  });
 }
 
 /* ---------- Profil (Einstellungen & Sonstiges) ---------- */
@@ -985,6 +1213,8 @@ const PI = {
   down: '<svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>',
   up: '<svg viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M4 21h16"/></svg>',
   trash: '<svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>',
+  chat: '<svg viewBox="0 0 24 24"><path d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.4A8.5 8.5 0 1 1 21 12z"/></svg>',
+  users: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/></svg>',
 };
 function prow(icon, color, label, value, action, extra = '') {
   const tag = action === 'import' ? 'label' : 'button';
@@ -1018,6 +1248,8 @@ function viewProfile() {
   </section>
   ${battle.team ? `<div class="plist-title">Battle</div>
   <section class="card plist">
+    ${prow('chat', '#ff2d55', 'Gruppenchat', chatUnread() ? chatUnread() + ' neu' : null, 'chat')}
+    ${prow('users', '#30d158', 'Mitglieder' + (isAdmin() ? ' verwalten' : ''), battleData().length, 'members')}
     ${prow('share', '#ffd60a', 'Einladungslink senden', null, 'battle-share')}
     ${prow('leave', '#ff453a', 'Battle verlassen', null, 'battle-leave')}
   </section>` : ''}
@@ -1772,6 +2004,8 @@ document.addEventListener('click', e => {
     case 'profile-edit': openProfileSheet(); break;
     case 'story-open': openStoryViewer(el.dataset.member); break;
     case 'story-add': $('#story-file')?.click(); break;
+    case 'chat': openChat(); break;
+    case 'members': openMembersSheet(); break;
     case 'products': openProductsSheet(); break;
     case 'install': openInstallSheet(); break;
     case 'delete-product': {
@@ -1885,7 +2119,7 @@ addEventListener('orientationchange', () => setTimeout(fixIosGap, 300));
 
 /* ================= Backup ================= */
 function exportData() {
-  const data = { app: 'kalorien-tracker', version: 3, exported: new Date().toISOString(), settings, log, products, recent, weights, battle: { team: battle.team, member: battle.member } };
+  const data = { app: 'kalorien-tracker', version: 3, exported: new Date().toISOString(), settings, log, products, recent, weights, battle: { team: battle.team, member: battle.member, key: battle.key } };
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
   a.download = `kalorien-backup-${todayKey()}.json`;
@@ -1900,7 +2134,7 @@ async function importData(file) {
     settings = { ...DEFAULT_SETTINGS, ...data.settings };
     log = data.log || {}; products = data.products || {}; recent = data.recent || [];
     if (data.weights) { weights = data.weights; saveWeights(); }
-    if (data.battle?.member) { battle.member = data.battle.member; battle.team = data.battle.team || ''; saveBattle(); }
+    if (data.battle?.member) { battle.member = data.battle.member; battle.team = data.battle.team || ''; if (data.battle.key) battle.key = data.battle.key; battle.chat = []; battle.chatSince = ''; saveBattle(); }
     saveSettings(); saveLog(); saveProducts(); saveRecent();
     render(); toast('Backup importiert');
   } catch { toast('Ungültige Backup-Datei'); }
@@ -1914,6 +2148,7 @@ if (joinMatch) {
 }
 render();
 if (state.view === 'battle') pullBattle(); else pushBattle();
+setTimeout(() => { pullChat(); if (state.view !== 'battle') pullBattle(); }, 1500);
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {}));

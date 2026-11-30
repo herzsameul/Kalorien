@@ -142,3 +142,189 @@ grant execute on function public.battle_story_add(text, text, text, text, int) t
 grant execute on function public.battle_story_list(text) to anon;
 grant execute on function public.battle_story_image(text, uuid) to anon;
 grant execute on function public.battle_story_delete(text, text, uuid) to anon;
+
+-- ===== Gruppenchat, Story-Likes, Admin (Version 3.5) =====
+create table if not exists public.battle_member_keys (team text not null, member text not null, key text not null, created_at timestamptz not null default now(), primary key (team, member));
+create table if not exists public.battle_admins (team text primary key, member text not null, created_at timestamptz not null default now());
+create table if not exists public.battle_bans (team text not null, member text not null, created_at timestamptz not null default now(), primary key (team, member));
+create table if not exists public.battle_story_likes (story_id uuid not null references public.battle_stories(id) on delete cascade, member text not null, created_at timestamptz not null default now(), primary key (story_id, member));
+create table if not exists public.battle_chat (
+  id uuid primary key default gen_random_uuid(),
+  team text not null, sender text not null, kind text not null default 'text', body text, story_id uuid,
+  created_at timestamptz not null default now()
+);
+create index if not exists battle_chat_team_idx on public.battle_chat (team, created_at);
+alter table public.battle_member_keys enable row level security;
+alter table public.battle_admins enable row level security;
+alter table public.battle_bans enable row level security;
+alter table public.battle_story_likes enable row level security;
+alter table public.battle_chat enable row level security;
+revoke all on public.battle_member_keys, public.battle_admins, public.battle_bans, public.battle_story_likes, public.battle_chat from anon, authenticated;
+
+-- Prüft Mitgliedschaft + geheimen Geräteschlüssel (beim ersten Aufruf wird der Schlüssel gemerkt)
+create or replace function public.battle_auth(p_team text, p_member text, p_key text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if p_team !~ '^[A-Za-z0-9_-]{16,64}$' or length(p_member) > 64 or coalesce(p_key, '') !~ '^[A-Za-z0-9_-]{20,64}$' then raise exception 'invalid input'; end if;
+  if exists (select 1 from battle_bans where team = p_team and member = p_member) then raise exception 'kicked'; end if;
+  if not exists (select 1 from battle_days where team = p_team and member = p_member) then raise exception 'not a member'; end if;
+  insert into battle_member_keys (team, member, key) values (p_team, p_member, p_key) on conflict (team, member) do nothing;
+  if not exists (select 1 from battle_member_keys where team = p_team and member = p_member and key = p_key) then raise exception 'wrong key'; end if;
+end $$;
+revoke all on function public.battle_auth(text, text, text) from public;
+
+-- Rausgeworfene Geräte können keine Daten mehr senden
+create or replace function public.battle_push(p_team text, p_member text, p_name text, p_days jsonb)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if p_team !~ '^[A-Za-z0-9_-]{16,64}$' or length(p_member) > 64 then raise exception 'invalid input'; end if;
+  if exists (select 1 from battle_bans where team = p_team and member = p_member) then raise exception 'kicked'; end if;
+  if jsonb_typeof(p_days) <> 'array' or jsonb_array_length(p_days) > 60 then raise exception 'invalid days'; end if;
+  if not exists (select 1 from battle_days where team = p_team and member = p_member)
+     and (select count(distinct member) from battle_days where team = p_team) >= 5 then
+    raise exception 'team full';
+  end if;
+  insert into battle_days (team, member, name, day, kcal, protein, carbs, fat, goal, updated_at)
+  select p_team, p_member, left(coalesce(nullif(trim(p_name), ''), 'Ich'), 20), (d->>'day')::date,
+         least(greatest((d->>'kcal')::int, 0), 20000), least(greatest((d->>'p')::int, 0), 2000),
+         least(greatest((d->>'c')::int, 0), 3000), least(greatest((d->>'f')::int, 0), 2000),
+         least(greatest((d->>'goal')::int, 0), 20000), now()
+  from jsonb_array_elements(p_days) d
+  on conflict (team, member, day) do update
+    set name = excluded.name, kcal = excluded.kcal, protein = excluded.protein, carbs = excluded.carbs,
+        fat = excluded.fat, goal = excluded.goal, updated_at = now();
+  update battle_days set name = left(coalesce(nullif(trim(p_name), ''), 'Ich'), 20)
+   where team = p_team and member = p_member;
+end $$;
+
+create or replace function public.battle_story_list2(p_team text, p_member text)
+returns table (id uuid, member text, caption text, kcal int, created_at timestamptz, likes int, liked boolean, likers text[])
+language sql security definer set search_path = public as $$
+  select s.id, s.member, s.caption, s.kcal, s.created_at,
+    (select count(*)::int from battle_story_likes l where l.story_id = s.id),
+    exists (select 1 from battle_story_likes l where l.story_id = s.id and l.member = p_member),
+    case when s.member = p_member then array(select l.member from battle_story_likes l where l.story_id = s.id order by l.created_at) else '{}'::text[] end
+  from battle_stories s
+  where s.team = p_team and p_team ~ '^[A-Za-z0-9_-]{16,64}$' and s.created_at > now() - interval '24 hours'
+  order by s.created_at;
+$$;
+
+create or replace function public.battle_story_like(p_team text, p_member text, p_key text, p_story uuid, p_like boolean)
+returns void language plpgsql security definer set search_path = public as $$
+declare v_owner text;
+begin
+  perform battle_auth(p_team, p_member, p_key);
+  select member into v_owner from battle_stories where id = p_story and team = p_team;
+  if v_owner is null then raise exception 'story not found'; end if;
+  if p_like then
+    insert into battle_story_likes (story_id, member) values (p_story, p_member) on conflict do nothing;
+    if found and v_owner <> p_member then
+      insert into battle_chat (team, sender, kind, story_id) values (p_team, p_member, 'like', p_story);
+    end if;
+  else
+    delete from battle_story_likes where story_id = p_story and member = p_member;
+    delete from battle_chat where team = p_team and sender = p_member and kind = 'like' and story_id = p_story;
+  end if;
+end $$;
+
+-- Story löschen: eigene oder (als Admin) jede
+create or replace function public.battle_story_remove(p_team text, p_member text, p_key text, p_story uuid)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  perform battle_auth(p_team, p_member, p_key);
+  delete from battle_stories where team = p_team and id = p_story
+    and (member = p_member or exists (select 1 from battle_admins a where a.team = p_team and a.member = p_member));
+end $$;
+
+create or replace function public.battle_chat_send(p_team text, p_member text, p_key text, p_body text, p_story uuid)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare new_id uuid;
+begin
+  perform battle_auth(p_team, p_member, p_key);
+  if length(trim(coalesce(p_body, ''))) = 0 or length(p_body) > 1000 then raise exception 'invalid message'; end if;
+  if (select count(*) from battle_chat c where c.team = p_team and c.sender = p_member and c.created_at > now() - interval '1 minute') >= 30 then raise exception 'too many messages'; end if;
+  delete from battle_chat where created_at < now() - interval '60 days';
+  insert into battle_chat (team, sender, kind, body, story_id)
+  values (p_team, p_member, case when p_story is null then 'text' else 'story_reply' end, p_body, p_story)
+  returning id into new_id;
+  return new_id;
+end $$;
+
+create or replace function public.battle_chat_list(p_team text, p_member text, p_key text, p_since timestamptz)
+returns table (id uuid, sender text, kind text, body text, story_id uuid, created_at timestamptz)
+language plpgsql security definer set search_path = public as $$
+begin
+  perform battle_auth(p_team, p_member, p_key);
+  return query select c.id, c.sender, c.kind, c.body, c.story_id, c.created_at
+    from battle_chat c where c.team = p_team and c.created_at > p_since order by c.created_at limit 500;
+end $$;
+
+-- Nachricht löschen: eigene oder (als Admin) jede
+create or replace function public.battle_chat_delete(p_team text, p_member text, p_key text, p_id uuid)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  perform battle_auth(p_team, p_member, p_key);
+  delete from battle_chat where team = p_team and id = p_id
+    and (sender = p_member or exists (select 1 from battle_admins a where a.team = p_team and a.member = p_member));
+end $$;
+
+create or replace function public.battle_admin_get(p_team text)
+returns text language sql security definer set search_path = public as $$
+  select member from battle_admins where team = p_team;
+$$;
+
+-- Wer zuerst tippt, wird Admin (nur solange es noch keinen gibt)
+create or replace function public.battle_admin_claim(p_team text, p_member text, p_key text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  perform battle_auth(p_team, p_member, p_key);
+  insert into battle_admins (team, member) values (p_team, p_member) on conflict (team) do nothing;
+  if not found then raise exception 'admin exists'; end if;
+end $$;
+
+create or replace function public.battle_admin_members(p_team text, p_member text, p_key text)
+returns table (member text, name text, last_active timestamptz, days int)
+language plpgsql security definer set search_path = public as $$
+begin
+  perform battle_auth(p_team, p_member, p_key);
+  if not exists (select 1 from battle_admins a where a.team = p_team and a.member = p_member) then raise exception 'not admin'; end if;
+  return query select d.member, max(d.name), max(d.updated_at), count(*)::int
+    from battle_days d where d.team = p_team group by d.member;
+end $$;
+
+-- Mitglied entfernen (nur Admin): Gerät sperren, Daten aus dem Battle löschen
+create or replace function public.battle_admin_kick(p_team text, p_member text, p_key text, p_target text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  perform battle_auth(p_team, p_member, p_key);
+  if not exists (select 1 from battle_admins a where a.team = p_team and a.member = p_member) then raise exception 'not admin'; end if;
+  if p_target = p_member then raise exception 'cannot kick yourself'; end if;
+  insert into battle_bans (team, member) values (p_team, p_target) on conflict do nothing;
+  delete from battle_days where team = p_team and member = p_target;
+  delete from battle_profiles where team = p_team and member = p_target;
+  delete from battle_stories where team = p_team and member = p_target;
+  delete from battle_story_likes l using battle_stories s where l.story_id = s.id and s.team = p_team and l.member = p_target;
+  delete from battle_chat where team = p_team and sender = p_target;
+  delete from battle_member_keys where team = p_team and member = p_target;
+end $$;
+
+revoke all on function public.battle_story_list2(text, text) from public;
+revoke all on function public.battle_story_like(text, text, text, uuid, boolean) from public;
+revoke all on function public.battle_story_remove(text, text, text, uuid) from public;
+revoke all on function public.battle_chat_send(text, text, text, text, uuid) from public;
+revoke all on function public.battle_chat_list(text, text, text, timestamptz) from public;
+revoke all on function public.battle_chat_delete(text, text, text, uuid) from public;
+revoke all on function public.battle_admin_get(text) from public;
+revoke all on function public.battle_admin_claim(text, text, text) from public;
+revoke all on function public.battle_admin_members(text, text, text) from public;
+revoke all on function public.battle_admin_kick(text, text, text, text) from public;
+grant execute on function public.battle_story_list2(text, text) to anon;
+grant execute on function public.battle_story_like(text, text, text, uuid, boolean) to anon;
+grant execute on function public.battle_story_remove(text, text, text, uuid) to anon;
+grant execute on function public.battle_chat_send(text, text, text, text, uuid) to anon;
+grant execute on function public.battle_chat_list(text, text, text, timestamptz) to anon;
+grant execute on function public.battle_chat_delete(text, text, text, uuid) to anon;
+grant execute on function public.battle_admin_get(text) to anon;
+grant execute on function public.battle_admin_claim(text, text, text) to anon;
+grant execute on function public.battle_admin_members(text, text, text) to anon;
+grant execute on function public.battle_admin_kick(text, text, text, text) to anon;
