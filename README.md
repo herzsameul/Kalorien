@@ -30,4 +30,6 @@ Er öffnet den Link, gibt seinen Namen ein → „Beitreten“.
 - `sw.js`, `manifest.webmanifest`, `icons/`: PWA (installierbar, offline nutzbar)
 - `lib/zxing-reader.js`, `lib/zxing_reader.wasm`: Barcode-Erkennung (zxing-wasm, MIT / Apache-2.0)
 
+**iPhone-App:** Siehe `IOS-APP.md` (Capacitor, Bau über GitHub Actions, Verteilung über TestFlight).
+
 Einträge bleiben auf dem Gerät (localStorage). Geteilt werden nur Tagessummen.

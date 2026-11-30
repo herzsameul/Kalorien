@@ -3,7 +3,7 @@ import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { parseMeal } from './voice.js';
 
 /* ================= Grundlagen ================= */
-const APP_VERSION = '3.8.0';
+const APP_VERSION = '3.9.0';
 const MEALS = [
   { id: 'breakfast', label: 'Frühstück', short: 'Frühstück' },
   { id: 'lunch', label: 'Mittagessen', short: 'Mittag' },
@@ -78,6 +78,19 @@ const authArgs = () => ({ p_team: battle.team, p_member: battle.member, p_key: b
 const isAdmin = () => !!battle.admin && battle.admin === battle.member;
 
 if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
+
+/* ================= Native iPhone-App (Capacitor) ================= */
+// Läuft die App als echte iOS-App, nutzen wir nativen Scanner und native Spracherkennung:
+// iOS fragt dort nur EINMAL nach Kamera/Mikrofon und merkt sich die Antwort dauerhaft.
+const CAP = window.Capacitor;
+const NATIVE = !!CAP?.isNativePlatform?.();
+const nativePlugin = name => (NATIVE ? CAP?.Plugins?.[name] : null);
+const IS_IOS_WEBAPP = !NATIVE && (/iP(hone|od|ad)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
+  && (navigator.standalone || matchMedia('(display-mode: standalone)').matches);
+// Erlaubnis-Status abfragen, ohne zu fragen (wo der Browser es unterstützt)
+async function permState(name) {
+  try { return (await navigator.permissions.query({ name })).state; } catch { return 'unknown'; }
+}
 
 /* ================= Soundeffekte ================= */
 // Kurze, selbst erzeugte Töne (keine Audiodateien). Abschaltbar im Profil.
@@ -196,6 +209,21 @@ const ICON = {
 };
 
 /* ---------- Alltag (Tagesübersicht) ---------- */
+function greeting() {
+  const h = new Date().getHours(), n = settings.name ? ', ' + esc(settings.name) : '';
+  const [g, e] = h < 5 ? ['Gute Nacht', '🌙'] : h < 11 ? ['Guten Morgen', '☀️'] : h < 14 ? ['Mahlzeit', '🍽️'] : h < 18 ? ['Guten Nachmittag', '💪'] : h < 22 ? ['Guten Abend', '🌆'] : ['Gute Nacht', '🌙'];
+  return `${g}${n} ${e}`;
+}
+// Kurzer, motivierender Satz unter dem Ring
+function heroTip(eaten, goal, isToday) {
+  const p = eaten / (goal || 1), rest = goal - eaten;
+  if (!eaten) return isToday ? 'Noch nichts eingetragen – starte mit deinem Frühstück 🍳' : 'An diesem Tag wurde nichts eingetragen.';
+  if (p >= 0.95 && p <= 1.05) return 'Ziel erreicht – stark! 🎉';
+  if (p > 1.05) return `${fmt(eaten - goal)} kcal über dem Ziel 🦍`;
+  if (p >= 0.75) return `Fast geschafft – noch ${fmt(rest)} kcal 🔥`;
+  if (p >= 0.4) return `Gut dabei – noch ${fmt(rest)} kcal bis zum Ziel 💪`;
+  return `Noch ${fmt(rest)} kcal – iss dich satt! 🍝`;
+}
 // Merkt sich die zuletzt gezeigten Werte, damit Ring und Balken vom alten zum neuen Stand animieren
 const anim = { key: '', ring: 0, bars: [0, 0, 0], prevRest: 0, prevEaten: 0 };
 const openMeals = new Set(); // aufgeklappte Mahlzeiten (standardmäßig alle zu)
@@ -216,10 +244,10 @@ function viewDiary() {
   const goal = settings.goal || 1;
   const rest = goal - t.kcal;
   const over = rest < 0;
-  const R = 84, C = 2 * Math.PI * R;
+  const R = 84, C = 2 * Math.PI * R, R2 = 96, C2 = 2 * Math.PI * R2;
   const pct = clamp(t.kcal / goal, 0, 1);
   const same = anim.key === state.date;
-  const macros = [['c', 'Kohlenhydrate', t.c, settings.carbs], ['p', 'Protein', t.p, settings.protein], ['f', 'Fett', t.f, settings.fat]];
+  const macros = [['c', 'Kohlenh.', t.c, settings.carbs], ['p', 'Protein', t.p, settings.protein], ['f', 'Fett', t.f, settings.fat]];
   const barTo = macros.map(m => clamp(m[2] / (m[3] || 1), 0, 1));
   const ringFrom = same ? anim.ring : 0, barFrom = same ? anim.bars : [0, 0, 0];
   anim.key = state.date; anim.ring = pct; anim.bars = barTo; anim.prevRest = Math.round(Math.abs(rest)); anim.prevEaten = Math.round(t.kcal);
@@ -244,6 +272,7 @@ function viewDiary() {
 
   return `
   <header class="page-head">
+    ${isToday ? `<p class="greet">${greeting()}</p>` : ''}
     <div class="datenav">
       <button class="icon-btn" data-action="day" data-delta="-1" aria-label="Vorheriger Tag">${ICON.left}</button>
       <div class="date-label"><h1>${dayLabel(state.date)}</h1><input type="date" id="date-pick" value="${state.date}" aria-label="Datum wählen"></div>
@@ -253,22 +282,43 @@ function viewDiary() {
       : `<button class="link sub" data-action="today">Zurück zu heute</button>`}
   </header>
 
-  <section class="card summary" id="summary">
-    <div class="ring">
-      <svg viewBox="0 0 200 200" aria-hidden="true">
-        <circle class="bg" cx="100" cy="100" r="${R}" fill="none" stroke-width="16"/>
-        <circle class="fg ${over ? 'over' : ''} ${t.kcal >= goal * 0.95 && t.kcal <= goal * 1.05 ? 'goal' : ''}" cx="100" cy="100" r="${R}" fill="none" stroke-width="16" stroke-linecap="round"
-          stroke-dasharray="${C}" style="stroke-dashoffset:${C * (1 - ringFrom)}" data-dash="${C * (1 - pct)}"/>
+  <section class="card summary hero" id="summary">
+    <div class="ring big">
+      <svg viewBox="0 0 220 220" aria-hidden="true">
+        <defs>
+          <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="${over ? '#ffb340' : '#5ff59a'}"/><stop offset="1" stop-color="${over ? '#ff453a' : '#30d158'}"/>
+          </linearGradient>
+        </defs>
+        <circle class="bg" cx="110" cy="110" r="${R2}" fill="none" stroke-width="18"/>
+        <circle class="ticks" cx="110" cy="110" r="${R2 - 17}" fill="none" stroke-width="2" stroke-dasharray="1.5 ${(2 * Math.PI * (R2 - 17) / 60 - 1.5).toFixed(2)}"/>
+        <circle class="fg ${over ? 'over' : ''} ${t.kcal >= goal * 0.95 && t.kcal <= goal * 1.05 ? 'goal' : ''}" cx="110" cy="110" r="${R2}" fill="none" stroke-width="18" stroke-linecap="round"
+          stroke="url(#ringGrad)" stroke-dasharray="${C2}" style="stroke-dashoffset:${C2 * (1 - ringFrom)}" data-dash="${C2 * (1 - pct)}"/>
       </svg>
-      <div class="ring-center"><b class="num ${over ? 'over' : ''}" data-count="${Math.round(Math.abs(rest))}" data-from="${same ? anim.prevRest : goal}">${fmt(Math.abs(rest))}</b><span>${over ? 'kcal zu viel' : 'kcal übrig'}</span></div>
+      <div class="ring-center">
+        <span class="rc-label">${over ? 'Über dem Ziel' : 'Noch übrig'}</span>
+        <b class="num ${over ? 'over' : ''}" data-count="${Math.round(Math.abs(rest))}" data-from="${same ? anim.prevRest : goal}">${fmt(Math.abs(rest))}</b>
+        <span>kcal</span>
+        <em class="rc-pct num">${fmt(t.kcal / goal * 100)} %</em>
+      </div>
     </div>
-    <div class="ring-meta num"><span><b data-count="${Math.round(t.kcal)}" data-from="${same ? anim.prevEaten : 0}">${fmt(t.kcal)}</b> gegessen</span><span><b>${fmt(goal)}</b> Ziel</span></div>
-    <div class="macros">
-      ${macros.map((m, i) => `<div class="macro">
-        <div class="lbl"><span>${m[1]}</span><span class="num"><b>${fmt(m[2])}</b> / ${fmt(m[3])} g</span></div>
-        <div class="bar"><i style="transform:scaleX(${barFrom[i]})" data-scale="${barTo[i]}"></i></div>
-      </div>`).join('')}
+    <div class="hero-stats num">
+      <div><small>🍽️ Gegessen</small><b data-count="${Math.round(t.kcal)}" data-from="${same ? anim.prevEaten : 0}">${fmt(t.kcal)}</b></div>
+      <div><small>🎯 Ziel</small><b>${fmt(goal)}</b></div>
     </div>
+    <p class="hero-tip">${heroTip(t.kcal, goal, isToday)}</p>
+  </section>
+  <section class="macro-cards">
+    ${macros.map((m, i) => {
+      const meta = { c: ['🍞', 'var(--c)'], p: ['🥩', 'var(--p)'], f: ['🥑', 'var(--f)'] }[m[0]];
+      const left = Math.max(0, m[3] - m[2]);
+      return `<div class="mcard" style="--mc:${meta[1]}">
+        <div class="mc-top"><span class="mc-icon">${meta[0]}</span><span class="mc-name">${m[1]}</span></div>
+        <b class="num">${fmt(m[2])}<small> g</small></b>
+        <div class="mc-bar"><i style="transform:scaleX(${barFrom[i]})" data-scale="${barTo[i]}"></i></div>
+        <small class="num mc-sub">${left > 0 ? `noch ${fmt(left)} g` : 'Ziel erreicht ✓'}</small>
+      </div>`;
+    }).join('')}
   </section>
   ${meals}`;
 }
@@ -1861,7 +1911,7 @@ function openCustomSheet({ barcode = '', name = '', notice = '', prefill = null 
 // (oft in iPhone-Homescreen-Apps), diktiert man über das Mikrofon der Handy-Tastatur ins Textfeld.
 let lastVoiceError = '';
 function openVoice(prefill = '') {
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const SR = NATIVE ? null : (window.SpeechRecognition || window.webkitSpeechRecognition);
   let rec = null, finalText = prefill, aborted = false;
   const stopRec = () => { aborted = true; try { rec?.abort(); } catch {} rec = null; };
   const sheet = openSheet(`
@@ -1870,19 +1920,45 @@ function openVoice(prefill = '') {
       <button class="icon-btn" data-action="close-sheet" aria-label="Schließen">${ICON.close}</button>
     </div>
     <button class="voice-orb" id="v-orb" aria-label="Aufnahme starten">${ICON.mic}</button>
-    <p class="center muted small" id="v-status">${SR ? 'Antippen und sprechen' : ''}</p>
-    <div class="v-help" id="v-help" ${SR ? 'hidden' : ''}>
+    <p class="center muted small" id="v-status">${SR || NATIVE ? 'Antippen und sprechen' : ''}</p>
+    <div class="v-help" id="v-help" ${SR || NATIVE ? 'hidden' : ''}>
       <b>So geht's per Tastatur-Mikrofon:</b>
       <ol><li>Unten ins Feld tippen</li><li>Auf der Tastatur das Mikrofon 🎤 antippen und sprechen</li><li>Auf „Erkennen“ tippen</li></ol>
       <small>Kein Mikrofon auf der Tastatur? iPhone-Einstellungen → Allgemein → Tastatur → „Diktierfunktion“ einschalten.
       Für die direkte Erkennung zusätzlich: Einstellungen → Apps → Safari → Mikrofon → „Erlauben“ und „Siri“ bzw. Diktieren nicht per Bildschirmzeit gesperrt.</small>
     </div>
     <textarea id="v-text" rows="3" placeholder="z. B. zwei Eier und eine Scheibe Toast">${esc(prefill)}</textarea>
-    <div class="actions"><button class="btn primary" id="v-go">Erkennen</button></div>`, { onClose: stopRec });
+    <div class="actions"><button class="btn primary" id="v-go">Erkennen</button></div>`, { onClose: () => { stopRec(); if (NATIVE) nativePlugin('SpeechRecognition')?.stop?.().catch(() => {}); } });
   const orb = sheet.querySelector('#v-orb'), status = sheet.querySelector('#v-status'), ta = sheet.querySelector('#v-text');
   const help = sheet.querySelector('#v-help');
   const fallback = msg => { stopRec(); orb.classList.remove('live'); status.textContent = msg; help.hidden = false; };
+  // Native Spracherkennung (iOS SFSpeechRecognizer): Erlaubnis einmal, dann dauerhaft gespeichert
+  const NSR = nativePlugin('SpeechRecognition');
+  let nativeListening = false, silence = null, handles = [];
+  const stopNative = async () => {
+    clearTimeout(silence); if (!nativeListening) return;
+    nativeListening = false; orb.classList.remove('live');
+    try { await NSR.stop(); } catch {}
+    handles.forEach(h => h?.remove?.()); handles = [];
+    if (ta.value.trim()) { status.textContent = 'Erkannt – prüfen und weiter'; analyze(); } else status.textContent = 'Nichts gehört – nochmal antippen';
+  };
+  const startNative = async () => {
+    try {
+      let perm = await NSR.checkPermissions();
+      if (perm.speechRecognition !== 'granted') perm = await NSR.requestPermissions();
+      if (perm.speechRecognition !== 'granted') { fallback('Spracherkennung nicht erlaubt – iPhone-Einstellungen → Kalorien → Mikrofon & Spracherkennung'); return; }
+      ta.value = '';
+      handles.push(await NSR.addListener('partialResults', d => {
+        ta.value = (d.matches || [])[0] || ta.value;
+        clearTimeout(silence); silence = setTimeout(stopNative, 1800);   // 1,8 s Pause = fertig gesprochen
+      }));
+      nativeListening = true; orb.classList.add('live'); status.textContent = 'Ich höre zu …';
+      await NSR.start({ language: 'de-DE', maxResults: 1, partialResults: true, popup: false });
+      silence = setTimeout(stopNative, 6000);
+    } catch (e) { nativeListening = false; orb.classList.remove('live'); fallback('Spracherkennung nicht verfügbar – nutze das Tastatur-Mikrofon'); }
+  };
   const start = () => {
+    if (NSR) { if (nativeListening) stopNative(); else startNative(); return; }
     if (!SR) { fallback('Dieser Browser hat keine eingebaute Spracherkennung (Code: none)'); ta.focus(); return; }
     stopRec(); aborted = false;
     try {
@@ -1930,7 +2006,7 @@ function openVoice(prefill = '') {
   orb.addEventListener('click', () => (rec ? stopRec() : start()));
   sheet.querySelector('#v-go').addEventListener('click', analyze);
   // Direkt im Antippen starten – iPhones erlauben Aufnahmen nur unmittelbar nach einer Berührung
-  if (SR && !prefill) start();
+  if ((SR || NSR) && !prefill) start();
 }
 
 function openVoicePreview(text, items, meal) {
@@ -2041,19 +2117,37 @@ async function decodeSource(source) {
 let camStream = null, camRelease = null, sheetCleanupTorch = null;
 function getCamera() {
   clearTimeout(camRelease);
-  if (camStream && camStream.getVideoTracks().some(t => t.readyState === 'live')) return Promise.resolve(camStream);
+  if (camStream && camStream.getVideoTracks().some(t => t.readyState === 'live')) {
+    camStream.getVideoTracks().forEach(t => { t.enabled = true; });   // pausierte Kamera wieder einschalten – ohne neue Nachfrage
+    return Promise.resolve(camStream);
+  }
   return navigator.mediaDevices.getUserMedia({
     audio: false,
     video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
   }).then(s => (camStream = s));
 }
-function releaseCamera(delay = 120000) {
+// Nach einem Scan wird die Kamera nur pausiert (kein neues Nachfragen beim nächsten Scan).
+// Ganz freigegeben wird sie erst, wenn die App in den Hintergrund geht oder 15 Min. ungenutzt ist.
+function releaseCamera(delay = 15 * 60 * 1000) {
   clearTimeout(camRelease);
+  camStream?.getVideoTracks().forEach(t => { t.enabled = false; });
   camRelease = setTimeout(() => { camStream?.getTracks().forEach(t => t.stop()); camStream = null; }, delay);
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') releaseCamera(0); });
 
+async function nativeScan() {
+  try {
+    const r = await nativePlugin('CapacitorBarcodeScanner').scanBarcode({ hint: 17, cameraDirection: 1, scanButton: false, scanInstructions: 'Barcode in den Rahmen halten' });
+    const raw = String(r?.ScanResult || '');
+    const code = toGtin(raw) || raw.replace(/\D/g, '');
+    if (code) lookupBarcode(code);
+  } catch (e) {
+    if (!/cancel|abgebrochen/i.test(String(e?.message || e))) toast('Scanner nicht verfügbar – Nummer eintippen');
+  }
+}
+
 function openScanner() {
+  if (nativePlugin('CapacitorBarcodeScanner')) { nativeScan(); return; }
   let stream = null, done = false, timer = null;
   const stop = () => {
     done = true; clearTimeout(timer);
@@ -2112,6 +2206,11 @@ function openScanner() {
     else toast('Kein Barcode erkannt – gerade und formatfüllend fotografieren');
   });
 
+  // Einmaliger Hinweis für iPhone-Homescreen-Apps
+  if (IS_IOS_WEBAPP && !store.get('kt_cam_hint', false)) {
+    store.set('kt_cam_hint', true);
+    sheet.querySelector('.scan-alt').insertAdjacentHTML('beforebegin', `<div class="notice small" style="margin-top:12px">Fragt dein iPhone öfter nach der Kamera? Das ist eine iOS-Regel für Web-Apps: Die Erlaubnis gilt nur, solange die App offen ist. Die App hält die Kamera deshalb während der Nutzung bereit. Ganz ohne Nachfrage geht „Foto vom Barcode machen“.</div>`);
+  }
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
     showMsg('<p>Live-Kamera nicht verfügbar.<br>Nutze „Foto vom Barcode machen“.</p>');
     return;
@@ -2148,6 +2247,9 @@ function openScanner() {
     if (!done) timer = setTimeout(tick, 60);
   }
 
+  permState('camera').then(st => {
+    if (st === 'denied') showMsg('<p>Kamera ist für diese App gesperrt.<br><small>iPhone: Einstellungen → Apps → Safari → Kamera → „Fragen“ oder „Erlauben“.</small><br><br>Alternativ: „Foto vom Barcode machen“.</p>');
+  });
   getCamera().then(async s => {
     if (done) { releaseCamera(); return; }
     stream = s;
@@ -2428,6 +2530,6 @@ render();
 if (state.view === 'battle') pullBattle(); else pushBattle();
 setTimeout(() => { pullChat(); if (state.view !== 'battle') pullBattle(); }, 1500);
 
-if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+if (!NATIVE && 'serviceWorker' in navigator && location.protocol !== 'file:') {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {}));
 }
