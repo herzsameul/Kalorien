@@ -1,9 +1,0 @@
-{
-  "appId": "de.herzsameul.kalorien",
-  "appName": "Kalorien",
-  "webDir": "www",
-  "ios": {
-    "contentInset": "never",
-    "backgroundColor": "#000000"
-  }
-}
