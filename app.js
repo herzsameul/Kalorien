@@ -3,7 +3,7 @@ import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { parseMeal } from './voice.js';
 
 /* ================= Grundlagen ================= */
-const APP_VERSION = '3.9.0';
+const APP_VERSION = '3.10.0';
 const MEALS = [
   { id: 'breakfast', label: 'Frühstück', short: 'Frühstück' },
   { id: 'lunch', label: 'Mittagessen', short: 'Mittag' },
@@ -616,7 +616,7 @@ function battleData() {
 }
 /* ---------- Erfolge & Abzeichen ---------- */
 const BADGES = [
-  { id: 'win1', icon: '🥇', name: 'Erster Sieg', desc: 'Einen Tagessieg holen', how: 'Gewinne einen Tag im Battle: Sei an einem Tag prozentual am nächsten an deinem eigenen Kalorienziel.', stat: 'wins', goal: 1, unit: ['Sieg', 'Siege'] },
+  { id: 'win1', icon: '🥇', name: 'Erster Sieg', desc: 'Einen Tagessieg holen', how: 'Gewinne einen Tag im Battle: Iss an einem Tag prozentual am meisten von deinem eigenen Kalorienziel.', stat: 'wins', goal: 1, unit: ['Sieg', 'Siege'] },
   { id: 'win5', icon: '🏅', name: 'Seriensieger', desc: '5 Tagessiege', how: 'Sammle insgesamt 5 Tagessiege im Battle.', stat: 'wins', goal: 5, unit: ['Sieg', 'Siege'] },
   { id: 'win10', icon: '🏆', name: 'Champion', desc: '10 Tagessiege', how: 'Sammle insgesamt 10 Tagessiege im Battle.', stat: 'wins', goal: 10, unit: ['Sieg', 'Siege'] },
   { id: 'win25', icon: '👑', name: 'Legende', desc: '25 Tagessiege', how: 'Sammle insgesamt 25 Tagessiege im Battle.', stat: 'wins', goal: 25, unit: ['Sieg', 'Siege'] },
@@ -762,10 +762,10 @@ function badgesGrid(p, players) {
   </button>`).join('')}</div>`;
 }
 
-// Rangliste eines Tages: wer prozentual am nächsten am eigenen Ziel liegt, ist vorne
-const dist = d => Math.abs(d.kcal / (d.goal || 1) - 1);
+// Rangliste eines Tages: wer prozentual am meisten von seinem eigenen Ziel gegessen hat, ist vorne
+const share = d => d.kcal / (d.goal || 1);
 function ranking(players, k) {
-  return players.filter(p => p.days[k]).map(p => ({ p, d: p.days[k] })).sort((a, b) => dist(a.d) - dist(b.d));
+  return players.filter(p => p.days[k]).map(p => ({ p, d: p.days[k] })).sort((a, b) => share(b.d) - share(a.d));
 }
 const MEDAL = ['🥇', '🥈', '🥉'];
 const pctOf = d => d.kcal / d.goal * 100;
@@ -838,7 +838,7 @@ function viewBattle() {
   const tr = ranking(players, t);
   const without = players.filter(p => !p.days[t]);
   const today = `<section class="card">
-    <div class="card-title"><h2>Heute</h2><small>live · am nächsten am eigenen Ziel</small></div>
+    <div class="card-title"><h2>Heute</h2><small>live · höchster Anteil am eigenen Ziel</small></div>
     <ul class="live">
       ${tr.map((x, i) => `<li class="${x.p.me ? 'me' : ''}">
         <span class="rk num">${i + 1}</span>${storyAvatar(x.p)}
@@ -878,7 +878,7 @@ function viewBattle() {
 function battleSetup() {
   const joining = !!state.joinCode;
   return `
-  <p class="muted">${joining ? 'Du wurdest zum Battle eingeladen.' : 'Vergleicht jeden Tag, wer näher an seinem eigenen Kalorienziel ist.'} Geteilt werden nur Tagessummen, nicht was du gegessen hast.</p>
+  <p class="muted">${joining ? 'Du wurdest zum Battle eingeladen.' : 'Vergleicht jeden Tag, wer prozentual am meisten von seinem eigenen Kalorienziel gegessen hat.'} Geteilt werden nur Tagessummen, nicht was du gegessen hast.</p>
   <div class="form" style="margin-top:18px">
     <label class="full">Dein Name<input id="b-name" value="${esc(settings.name)}" autocomplete="off" maxlength="20"></label>
     ${joining ? `<input type="hidden" id="b-code" value="${esc(state.joinCode)}">`
