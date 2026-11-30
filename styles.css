@@ -638,3 +638,70 @@ html.kb-open .quick-emojis { display: none; }
 .bp-card em { color: var(--text-3); font-size: 12px; font-style: normal; }
 @keyframes bpIn { from { opacity: 0; transform: scale(.6) translateY(30px); } }
 @keyframes bpSpin { from { transform: scale(0) rotate(-180deg); } }
+
+/* ---------- Mahlzeiten einklappbar ---------- */
+.meal { padding: 14px 16px; }
+.meal .meal-head { padding-bottom: 0; }
+.meal-head[data-action] { cursor: pointer; -webkit-user-select: none; user-select: none; }
+.mh-text { flex: 1; min-width: 0; }
+.chev-meal { color: var(--text-3); display: grid; place-items: center; width: 24px; transition: transform .35s var(--spring), color .2s; }
+.chev-meal svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; transform: rotate(90deg); }
+.meal.open .chev-meal { transform: rotate(180deg); color: var(--text-2); }
+.meal-body { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .38s var(--ease); }
+.meal.open .meal-body { grid-template-rows: 1fr; }
+.meal-inner { overflow: hidden; min-height: 0; }
+.meal-inner .rows { padding-top: 8px; opacity: 0; transform: translate3d(0, -6px, 0); transition: opacity .3s .05s, transform .35s var(--ease); }
+.meal.open .meal-inner .rows { opacity: 1; transform: none; }
+.meal-head[data-action]:active .mh-text { opacity: .6; }
+
+/* ---------- Erfolg-Popup ---------- */
+.bdg { cursor: pointer; transition: transform .15s var(--spring); }
+.bdg:active { transform: scale(.94); }
+.bc-overlay { position: absolute; inset: 0; z-index: 97; background: rgba(0,0,0,.6); display: grid; place-items: center; padding: 24px; opacity: 0; transition: opacity .22s; }
+.bc-overlay.show { opacity: 1; }
+.bc-card { position: relative; width: 100%; max-width: 330px; background: linear-gradient(165deg, #2c2c2e, #1c1c1e); border-radius: 26px; padding: 28px 22px 22px; text-align: center; transform: scale(.85) translateY(20px); transition: transform .4s var(--spring); }
+.bc-overlay.show .bc-card { transform: none; }
+.bc-card.done { box-shadow: 0 0 0 1px rgba(255,149,0,.45), 0 18px 50px rgba(255,149,0,.2); }
+.bc-close { position: absolute; top: 12px; right: 12px; width: 34px; height: 34px; border-radius: 50%; background: var(--card-3); color: var(--text); display: grid; place-items: center; }
+.bc-close svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }
+.bc-icon { position: relative; font-size: 64px; line-height: 1; margin-bottom: 8px; display: inline-block; }
+.bc-card.locked .bc-icon { filter: grayscale(1); opacity: .5; }
+.bc-lock { position: absolute; right: -10px; bottom: -4px; font-size: 24px; filter: none; }
+.bc-card h3 { margin: 0 0 6px; font-size: 24px; font-weight: 800; }
+.bc-status { display: inline-block; font-size: 13px; font-weight: 700; padding: 4px 10px; border-radius: 99px; background: var(--card-3); color: var(--text-2); }
+.bc-status.ok { background: rgba(48,209,88,.16); color: var(--green); }
+.bc-card p { color: var(--text-2); font-size: 15px; line-height: 1.45; margin: 14px 0 16px; }
+.bc-prog small { display: block; margin-top: 6px; color: var(--text-2); font-size: 13px; font-weight: 600; }
+.bc-bar { height: 8px; border-radius: 8px; background: var(--card-3); overflow: hidden; }
+.bc-bar i { display: block; height: 100%; background: linear-gradient(90deg, #ffb340, #ff5e3a); transform-origin: left; animation: barIn .7s .15s var(--ease) both; }
+.bc-card.done .bc-bar i { background: var(--green); }
+@keyframes barIn { from { transform: scaleX(0); } }
+
+/* ---------- Rang ---------- */
+.rank-card { display: flex; align-items: center; gap: 14px; padding: 12px; margin-bottom: 14px; border-radius: 18px; background: linear-gradient(120deg, color-mix(in srgb, var(--rk) 22%, transparent), transparent 70%); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rk) 40%, transparent); }
+.rank-card .grow { flex: 1; min-width: 0; }
+.rank-card small { display: block; font-size: 12px; color: var(--text-2); text-transform: uppercase; letter-spacing: .06em; }
+.rank-card b { display: block; font-size: 22px; font-weight: 800; color: var(--rk); }
+.rk-emblem { width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; font-size: 32px; flex: none; background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--rk) 55%, #fff 10%), color-mix(in srgb, var(--rk) 25%, #000)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--rk) 60%, transparent), 0 6px 20px color-mix(in srgb, var(--rk) 35%, transparent); }
+.rk-emblem.legend { animation: legendGlow 2s ease-in-out infinite; }
+@keyframes legendGlow { 50% { box-shadow: 0 0 0 3px var(--rk), 0 0 28px var(--rk); } }
+.rk-bar { height: 6px; border-radius: 6px; background: var(--card-3); overflow: hidden; margin: 6px 0 4px; }
+.rk-bar i { display: block; height: 100%; background: var(--rk); transform-origin: left; animation: barIn .8s .1s var(--ease) both; }
+.rk-hint { font-size: 12px; color: var(--text-2); }
+.rank-pill { display: inline-block; margin: 2px 0 4px; font-size: 12px; font-weight: 700; padding: 2px 9px; border-radius: 99px; color: var(--rk); background: color-mix(in srgb, var(--rk) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rk) 40%, transparent); }
+.rank-pill.sm { font-size: 11px; padding: 1px 7px; margin: 0 4px 0 0; vertical-align: 2px; }
+.profile-card .rank-pill { display: inline-block; }
+
+/* Rang-Aufstieg */
+.rank-up { position: absolute; inset: 0; z-index: 98; display: grid; place-items: center; background: rgba(0,0,0,.7); animation: fadeIn .3s; transition: opacity .4s; overflow: hidden; }
+.rank-up.out { opacity: 0; }
+.ru-rays { position: absolute; width: 160vmax; height: 160vmax; background: repeating-conic-gradient(from 0deg, rgba(255,214,10,.12) 0 10deg, transparent 10deg 20deg); animation: raysSpin 12s linear infinite, fadeIn .6s; }
+@keyframes raysSpin { to { transform: rotate(360deg); } }
+.ru-card { position: relative; text-align: center; display: grid; gap: 6px; justify-items: center; animation: bpIn .7s var(--spring) both; }
+.ru-card small { color: var(--rk); font-weight: 800; letter-spacing: .12em; text-transform: uppercase; font-size: 13px; }
+.ru-emblem { width: 140px; height: 140px; border-radius: 50%; display: grid; place-items: center; font-size: 76px; margin: 8px 0; background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--rk) 60%, #fff 15%), color-mix(in srgb, var(--rk) 30%, #000)); box-shadow: 0 0 0 5px var(--rk), 0 0 60px var(--rk); animation: emblemIn 1s var(--spring) both; }
+@keyframes emblemIn { 0% { transform: scale(0) rotate(-200deg); } 70% { transform: scale(1.12) rotate(8deg); } 100% { transform: none; } }
+.ru-card b { font-size: 38px; font-weight: 900; letter-spacing: -.02em; color: var(--rk); text-shadow: 0 0 24px color-mix(in srgb, var(--rk) 60%, transparent); }
+.ru-card span { color: var(--text-2); font-size: 15px; }
+.meal:not(.open) .meal-inner { visibility: hidden; transition: visibility 0s .38s; }
+.meal.open .meal-inner { visibility: visible; }

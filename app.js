@@ -3,7 +3,7 @@ import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { parseMeal } from './voice.js';
 
 /* ================= Grundlagen ================= */
-const APP_VERSION = '3.7.0';
+const APP_VERSION = '3.8.0';
 const MEALS = [
   { id: 'breakfast', label: 'Frühstück', short: 'Frühstück' },
   { id: 'lunch', label: 'Mittagessen', short: 'Mittag' },
@@ -198,6 +198,7 @@ const ICON = {
 /* ---------- Alltag (Tagesübersicht) ---------- */
 // Merkt sich die zuletzt gezeigten Werte, damit Ring und Balken vom alten zum neuen Stand animieren
 const anim = { key: '', ring: 0, bars: [0, 0, 0], prevRest: 0, prevEaten: 0 };
+const openMeals = new Set(); // aufgeklappte Mahlzeiten (standardmäßig alle zu)
 let lastAddedId = null;
 
 function amountText(e) {
@@ -226,15 +227,18 @@ function viewDiary() {
 
   const meals = MEALS.map(m => {
     const list = entries.filter(e => e.meal === m.id);
-    return `<section class="card meal">
-      <div class="meal-head">
-        <div><h2>${m.label}</h2><small class="num">${list.length ? fmt(totals(list).kcal) + ' kcal' : 'Noch nichts eingetragen'}</small></div>
+    if (list.some(e => e.id === lastAddedId)) openMeals.add(m.id); // gerade etwas hinzugefügt → aufklappen
+    const open = openMeals.has(m.id) && list.length;
+    return `<section class="card meal ${open ? 'open' : ''} ${list.length ? '' : 'empty'}" data-meal="${m.id}">
+      <div class="meal-head" ${list.length ? `data-action="toggle-meal" role="button" aria-expanded="${!!open}"` : ''}>
+        <div class="mh-text"><h2>${m.label}</h2><small class="num">${list.length ? `${fmt(totals(list).kcal)} kcal · ${list.length} ${list.length === 1 ? 'Eintrag' : 'Einträge'}` : 'Noch nichts eingetragen'}</small></div>
+        ${list.length ? `<span class="chev-meal" aria-hidden="true">${ICON.right}</span>` : ''}
         <button class="plus-btn" data-action="add-to-meal" data-meal="${m.id}" aria-label="Zu ${m.label} hinzufügen">${ICON.plus}</button>
       </div>
-      ${list.length ? `<ul class="rows">${list.map(e => `<li class="${e.id === lastAddedId ? 'new' : ''}"><button class="row" data-action="edit-entry" data-id="${e.id}">
+      ${list.length ? `<div class="meal-body"><div class="meal-inner"><ul class="rows">${list.map(e => `<li class="${e.id === lastAddedId ? 'new' : ''}"><button class="row" data-action="edit-entry" data-id="${e.id}">
           <span class="main"><b>${esc(e.name)}</b><small class="num">${amountText(e)}</small></span>
           <span class="val num">${fmt(calc(e, e.grams).kcal)} <small>kcal</small></span>
-        </button></li>`).join('')}</ul>` : ''}
+        </button></li>`).join('')}</ul></div></div>` : ''}
     </section>`;
   }).join('');
 
@@ -562,43 +566,51 @@ function battleData() {
 }
 /* ---------- Erfolge & Abzeichen ---------- */
 const BADGES = [
-  { id: 'win1', icon: '🥇', name: 'Erster Sieg', desc: 'Einen Tagessieg holen', stat: 'wins', goal: 1 },
-  { id: 'win5', icon: '🏅', name: 'Seriensieger', desc: '5 Tagessiege', stat: 'wins', goal: 5 },
-  { id: 'win10', icon: '🏆', name: 'Champion', desc: '10 Tagessiege', stat: 'wins', goal: 10 },
-  { id: 'win25', icon: '👑', name: 'Legende', desc: '25 Tagessiege', stat: 'wins', goal: 25 },
-  { id: 'streak3', icon: '🔥', name: 'Heiß gelaufen', desc: '3 Tagessiege in Folge', stat: 'winStreak', goal: 3 },
-  { id: 'streak7', icon: '☄️', name: 'Unaufhaltsam', desc: '7 Tagessiege in Folge', stat: 'winStreak', goal: 7 },
-  { id: 'log7', icon: '📅', name: 'Dranbleiber', desc: '7 Tage in Folge eingetragen', stat: 'logStreak', goal: 7 },
-  { id: 'log30', icon: '🗓️', name: 'Eiserne Disziplin', desc: '30 Tage in Folge eingetragen', stat: 'logStreak', goal: 30 },
-  { id: 'bull', icon: '🎯', name: 'Volltreffer', desc: 'Ein Tag mit 98–102 % vom Ziel', stat: 'bullseye', goal: 1 },
-  { id: 'range10', icon: '💯', name: 'Zielsicher', desc: '10 Tage im Zielbereich (90–110 %)', stat: 'inRange', goal: 10 },
-  { id: 'bulk', icon: '🦍', name: 'Bulk-Biest', desc: 'Ein Tag mit mindestens 120 % vom Ziel', stat: 'bulk', goal: 1 },
-  { id: 'protein', icon: '💪', name: 'Protein-Profi', desc: 'Ein Tag mit 150 g Eiweiß', stat: 'protein', goal: 1 },
-  { id: 'weigh10', icon: '⚖️', name: 'Waage-Fan', desc: '10× Gewicht eingetragen (nur für dich sichtbar)', stat: 'weighIns', goal: 10, private: true },
+  { id: 'win1', icon: '🥇', name: 'Erster Sieg', desc: 'Einen Tagessieg holen', how: 'Gewinne einen Tag im Battle: Sei an einem Tag prozentual am nächsten an deinem eigenen Kalorienziel.', stat: 'wins', goal: 1, unit: ['Sieg', 'Siege'] },
+  { id: 'win5', icon: '🏅', name: 'Seriensieger', desc: '5 Tagessiege', how: 'Sammle insgesamt 5 Tagessiege im Battle.', stat: 'wins', goal: 5, unit: ['Sieg', 'Siege'] },
+  { id: 'win10', icon: '🏆', name: 'Champion', desc: '10 Tagessiege', how: 'Sammle insgesamt 10 Tagessiege im Battle.', stat: 'wins', goal: 10, unit: ['Sieg', 'Siege'] },
+  { id: 'win25', icon: '👑', name: 'Legende', desc: '25 Tagessiege', how: 'Sammle insgesamt 25 Tagessiege im Battle.', stat: 'wins', goal: 25, unit: ['Sieg', 'Siege'] },
+  { id: 'streak3', icon: '🔥', name: 'Heiß gelaufen', desc: '3 Tagessiege in Folge', how: 'Gewinne das Battle an 3 Tagen direkt hintereinander.', stat: 'winStreak', goal: 3, unit: ['Sieg in Folge', 'Siege in Folge'] },
+  { id: 'streak7', icon: '☄️', name: 'Unaufhaltsam', desc: '7 Tagessiege in Folge', how: 'Gewinne das Battle an 7 Tagen direkt hintereinander.', stat: 'winStreak', goal: 7, unit: ['Sieg in Folge', 'Siege in Folge'] },
+  { id: 'log7', icon: '📅', name: 'Dranbleiber', desc: '7 Tage in Folge eingetragen', how: 'Trage 7 Tage am Stück deine Mahlzeiten ein (mindestens ein Eintrag pro Tag).', stat: 'logStreak', goal: 7, unit: ['Tag', 'Tage'] },
+  { id: 'log30', icon: '🗓️', name: 'Eiserne Disziplin', desc: '30 Tage in Folge eingetragen', how: 'Trage 30 Tage am Stück deine Mahlzeiten ein, ohne einen Tag auszulassen.', stat: 'logStreak', goal: 30, unit: ['Tag', 'Tage'] },
+  { id: 'bull', icon: '🎯', name: 'Volltreffer', desc: 'Ein Tag mit 98–102 % vom Ziel', how: 'Beende einen Tag mit 98–102 % deines Kalorienziels – also fast auf die Kalorie genau.', stat: 'bullseye', goal: 1, unit: ['Tag', 'Tage'] },
+  { id: 'range10', icon: '💯', name: 'Zielsicher', desc: '10 Tage im Zielbereich (90–110 %)', how: 'Beende 10 Tage mit 90–110 % deines Kalorienziels (müssen nicht hintereinander sein).', stat: 'inRange', goal: 10, unit: ['Tag', 'Tage'] },
+  { id: 'bulk', icon: '🦍', name: 'Bulk-Biest', desc: 'Ein Tag mit mindestens 120 % vom Ziel', how: 'Iss an einem Tag mindestens 120 % deines Kalorienziels.', stat: 'bulk', goal: 1, unit: ['Tag', 'Tage'] },
+  { id: 'protein', icon: '💪', name: 'Protein-Profi', desc: 'Ein Tag mit 150 g Eiweiß', how: 'Schaffe an einem Tag mindestens 150 g Eiweiß.', stat: 'protein', goal: 1, unit: ['Tag', 'Tage'] },
+  { id: 'weigh10', icon: '⚖️', name: 'Waage-Fan', desc: '10× Gewicht eingetragen (nur für dich sichtbar)', how: 'Trage 10-mal dein Gewicht im Gewicht-Tab ein. Dieser Erfolg ist nur für dich sichtbar.', stat: 'weighIns', goal: 10, private: true, unit: ['Eintrag', 'Einträge'] },
 ];
 function playerStats(p, players) {
   const t = todayKey();
-  const keys = Object.keys(p.days).filter(k => k < t).sort();
-  let wins = 0, winStreak = 0, run = 0, logStreak = 0, lrun = 0, prev = '';
+  const st = { wins: 0, winStreak: 0, logStreak: 0, bullseye: 0, inRange: 0, bulk: 0, protein: 0, weighIns: 0, reached: {} };
+  // reached[stat][n] = Tag, an dem der Wert n zum ersten Mal erreicht wurde
+  const hit = (stat, val, day) => { const r = (st.reached[stat] ||= {}); if (!r[val]) r[val] = day; };
   const allDays = [...new Set(players.flatMap(x => Object.keys(x.days)))].filter(k => k < t).sort();
+  let run = 0, lrun = 0, prev = '';
   for (const k of allDays) {
     const r = ranking(players, k);
-    if (players.length > 1 && r[0]?.p.id === p.id) { wins++; run++; winStreak = Math.max(winStreak, run); } else run = 0;
+    if (players.length > 1 && r[0]?.p.id === p.id) { st.wins++; run++; hit('wins', st.wins, k); if (run > st.winStreak) { st.winStreak = run; hit('winStreak', run, k); } } else run = 0;
+    const d = p.days[k];
+    if (!d) continue;
+    lrun = prev && shiftKey(prev, 1) === k ? lrun + 1 : 1; prev = k;
+    if (lrun > st.logStreak) { st.logStreak = lrun; hit('logStreak', lrun, k); }
+    const pct = d.kcal / (d.goal || 1);
+    if (pct >= 0.98 && pct <= 1.02) hit('bullseye', ++st.bullseye, k);
+    if (pct >= 0.9 && pct <= 1.1) hit('inRange', ++st.inRange, k);
+    if (pct >= 1.2) hit('bulk', ++st.bulk, k);
+    if ((d.p || 0) >= 150) hit('protein', ++st.protein, k);
   }
-  for (const k of keys) { lrun = prev && shiftKey(prev, 1) === k ? lrun + 1 : 1; logStreak = Math.max(logStreak, lrun); prev = k; }
-  const pct = k => p.days[k].kcal / (p.days[k].goal || 1);
-  return {
-    wins, winStreak, logStreak,
-    bullseye: keys.filter(k => pct(k) >= 0.98 && pct(k) <= 1.02).length,
-    inRange: keys.filter(k => pct(k) >= 0.9 && pct(k) <= 1.1).length,
-    bulk: keys.filter(k => pct(k) >= 1.2).length,
-    protein: keys.filter(k => (p.days[k].p || 0) >= 150).length,
-    weighIns: p.me ? Object.keys(weights).length : 0,
-  };
+  if (p.me) Object.keys(weights).sort().forEach((k, i) => { st.weighIns = i + 1; hit('weighIns', i + 1, k); });
+  return st;
 }
 function badgesFor(p, players) {
   const st = playerStats(p, players);
-  return BADGES.filter(b => p.me || !b.private).map(b => ({ ...b, value: st[b.stat] || 0, done: (st[b.stat] || 0) >= b.goal }));
+  return BADGES.filter(b => p.me || !b.private).map(b => {
+    const value = st[b.stat] || 0, done = value >= b.goal;
+    // Freischaltdatum: Tag, an dem das Ziel erreicht wurde (sonst: wann die App es zuerst gesehen hat)
+    const day = done ? (st.reached[b.stat]?.[b.goal] || (p.me ? store.get('kt_badge_dates', {})[b.id] : '')) : '';
+    return { ...b, value, done, day };
+  });
 }
 function badgeIcons(p, players, max = 6) {
   const got = badgesFor(p, players).filter(b => b.done);
@@ -612,7 +624,16 @@ function checkNewBadges() {
   const seen = new Set(store.get('kt_badges_seen', null) ?? done.map(b => b.id)); // beim ersten Mal nichts nachfeiern
   const fresh = done.filter(b => !seen.has(b.id));
   store.set('kt_badges_seen', [...new Set([...seen, ...done.map(b => b.id)])]);
+  const dates = store.get('kt_badge_dates', {});
+  done.forEach(b => { dates[b.id] ||= b.day || todayKey(); });
+  store.set('kt_badge_dates', dates);
+  // Rang-Aufstieg?
+  const rank = rankOf(done.length);
+  const lastRank = store.get('kt_rank', null);
+  store.set('kt_rank', rank.index);
+  const rankUp = lastRank != null && rank.index > lastRank;
   if (fresh.length) setTimeout(() => celebrateBadge(fresh[0], fresh.length - 1), 600);
+  if (rankUp) setTimeout(() => celebrateRank(rank), fresh.length ? 4300 : 600);
 }
 function celebrateBadge(b, more) {
   const el = document.createElement('div');
@@ -624,9 +645,68 @@ function celebrateBadge(b, more) {
   setTimeout(() => el.classList.add('out'), 3200);
   setTimeout(() => el.remove(), 3600);
 }
+function openBadgeCard(id) {
+  const players = battleData(), me = players.find(p => p.me);
+  const b = badgesFor(me, players).find(x => x.id === id);
+  if (!b) return;
+  const n = Math.min(b.value, b.goal), u = b.unit || ['', ''];
+  const el = document.createElement('div');
+  el.className = 'bc-overlay';
+  el.innerHTML = `<div class="bc-card ${b.done ? 'done' : 'locked'}" role="dialog" aria-modal="true">
+    <button class="bc-close" aria-label="Schließen">${ICON.close}</button>
+    <div class="bc-icon">${b.icon}${b.done ? '' : '<span class="bc-lock">🔒</span>'}</div>
+    <h3>${esc(b.name)}</h3>
+    <span class="bc-status ${b.done ? 'ok' : ''}">${b.done ? `Freigeschaltet${b.day ? ' am ' + keyToDate(b.day).toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' }) : ''}` : 'Noch gesperrt'}</span>
+    <p>${esc(b.how || b.desc)}</p>
+    <div class="bc-prog"><div class="bc-bar"><i style="transform:scaleX(${Math.min(1, b.value / b.goal)})"></i></div>
+      <small class="num">${fmt(n)} / ${fmt(b.goal)} ${esc(b.goal === 1 ? u[0] : u[1])}</small></div>
+  </div>`;
+  document.body.appendChild(el);
+  Sound.tap();
+  requestAnimationFrame(() => el.classList.add('show'));
+  const close = () => { el.classList.remove('show'); setTimeout(() => el.remove(), 250); };
+  el.addEventListener('click', e => { if (e.target === el || e.target.closest('.bc-close')) close(); });
+}
+
+/* ---------- Ränge ---------- */
+const RANKS = [
+  { id: 'starter', name: 'Anfänger', icon: '🌱', need: 0, color: '#8e8e93' },
+  { id: 'bronze', name: 'Bronze', icon: '🥉', need: 2, color: '#d9874a' },
+  { id: 'silver', name: 'Silber', icon: '🥈', need: 4, color: '#c7c7cc' },
+  { id: 'gold', name: 'Gold', icon: '🥇', need: 7, color: '#ffcc33' },
+  { id: 'platin', name: 'Platin', icon: '💎', need: 10, color: '#7fe3ff' },
+  { id: 'legend', name: 'Legende', icon: '👑', need: BADGES.length, color: '#ff9500' },
+];
+function rankOf(count) {
+  let i = 0; RANKS.forEach((r, j) => { if (count >= r.need) i = j; });
+  return { ...RANKS[i], index: i, next: RANKS[i + 1] || null };
+}
+function rankCard(count) {
+  const r = rankOf(count);
+  const nx = r.next;
+  const prog = nx ? (count - r.need) / (nx.need - r.need) : 1;
+  return `<div class="rank-card" style="--rk:${r.color}">
+    <div class="rk-emblem ${r.id}">${r.icon}</div>
+    <div class="grow"><small>Dein Rang</small><b>${r.name}</b>
+      <div class="rk-bar"><i style="transform:scaleX(${prog})"></i></div>
+      <span class="rk-hint">${nx ? `Noch ${nx.need - count} ${nx.need - count === 1 ? 'Erfolg' : 'Erfolge'} bis ${nx.icon} ${nx.name}` : 'Höchster Rang erreicht – alle Erfolge gesammelt!'}</span>
+    </div></div>`;
+}
+function celebrateRank(r) {
+  const el = document.createElement('div');
+  el.className = 'rank-up';
+  el.innerHTML = `<div class="ru-rays"></div><div class="ru-card" style="--rk:${r.color}">
+    <small>Rang aufgestiegen!</small><div class="ru-emblem">${r.icon}</div><b>${r.name}</b><span>${r.next ? `Nächstes Ziel: ${r.next.icon} ${r.next.name}` : 'Du hast alle Erfolge gesammelt!'}</span></div>`;
+  document.body.appendChild(el);
+  Sound.win(); confetti();
+  el.addEventListener('click', () => el.remove());
+  setTimeout(() => el.classList.add('out'), 3600);
+  setTimeout(() => el.remove(), 4000);
+}
+
 function badgesGrid(p, players) {
   const list = badgesFor(p, players);
-  return `<div class="badges">${list.map(b => `<button class="bdg ${b.done ? 'done' : ''}" data-badge="${b.id}" title="${esc(b.desc)}">
+  return `<div class="badges">${list.map(b => `<button class="bdg ${b.done ? 'done' : ''}" data-action="badge" data-badge="${b.id}" aria-label="${esc(b.name)}">
     <span class="bi">${b.icon}</span><b>${esc(b.name)}</b>
     ${b.done ? '<small>geschafft</small>' : `<i class="bdg-bar"><i style="transform:scaleX(${Math.min(1, b.value / b.goal)})"></i></i><small class="num">${Math.min(b.value, b.goal)} / ${b.goal}</small>`}
   </button>`).join('')}</div>`;
@@ -1331,7 +1411,7 @@ async function openMembersSheet() {
     <div class="list">${players.map(p => {
       const i = info[p.id];
       const sub = [battle.admin === p.id ? 'Admin' : '', i?.last_active ? 'zuletzt aktiv ' + timeShort(i.last_active) : '', i ? `${i.days} Tage erfasst` : ''].filter(Boolean).join(' · ');
-      return `<div class="row member">${avatar(p)}<span class="main"><b>${esc(p.name)}${p.me ? ' <span class="you">du</span>' : ''}${battle.admin === p.id ? ' <span class="admin-tag">Admin</span>' : ''}</b>${sub ? `<small>${esc(sub)}</small>` : ''}<span class="m-badges">${badgeIcons(p, players, 13) || '<small>noch keine Erfolge</small>'}</span></span>
+      return `<div class="row member">${avatar(p)}<span class="main"><b>${esc(p.name)}${p.me ? ' <span class="you">du</span>' : ''}${battle.admin === p.id ? ' <span class="admin-tag">Admin</span>' : ''}</b>${sub ? `<small>${esc(sub)}</small>` : ''}<span class="m-badges">${(() => { const r = rankOf(badgesFor(p, players).filter(b => b.done).length); return `<span class="rank-pill sm" style="--rk:${r.color}">${r.icon} ${r.name}</span>`; })()} ${badgeIcons(p, players, 13)}</span></span>
         ${isAdmin() && !p.me ? `<button class="link" style="color:var(--danger);font-weight:600" data-kick="${esc(p.id)}">Entfernen</button>` : ''}</div>`;
     }).join('')}</div>
     ${isAdmin() ? `<p class="muted small" style="margin-top:12px">Tipp: Taucht jemand doppelt auf (z. B. einmal aus Safari, einmal aus der App), entferne den Eintrag, der länger nicht aktiv war.</p>` : ''}`);
@@ -1389,12 +1469,12 @@ function viewProfile() {
   <header class="page-head"><h1>Profil</h1></header>
   <button class="card profile-card" data-action="profile-edit">
     ${avatar({ name: settings.name || 'Ich', id: battle.member, me: true }, 'xl')}
-    <div class="grow"><b>${esc(settings.name || 'Dein Name')}</b><small class="num">Ziel ${fmt(settings.goal)} kcal · E ${fmt(settings.protein)} · K ${fmt(settings.carbs)} · F ${fmt(settings.fat)}</small>
+    <div class="grow"><b>${esc(settings.name || 'Dein Name')}</b>${(() => { const pl = battleData(); const r = rankOf(badgesFor(pl.find(x => x.me), pl).filter(b => b.done).length); return `<span class="rank-pill" style="--rk:${r.color}">${r.icon} ${r.name}</span>`; })()}<small class="num">Ziel ${fmt(settings.goal)} kcal · E ${fmt(settings.protein)} · K ${fmt(settings.carbs)} · F ${fmt(settings.fat)}</small>
       <span class="edit-hint">Profil bearbeiten</span></div>
     <span class="chev">${ICON.right}</span>
   </button>
   ${(() => { const pl = battle.team ? battleData() : [{ id: battle.member, name: settings.name, me: true, days: battleData().find(x => x.me).days }]; const me = pl.find(x => x.me); const n = badgesFor(me, pl).filter(b => b.done).length;
-    return `<div class="plist-title">Erfolge · ${n} / ${BADGES.length}</div><section class="card">${badgesGrid(me, pl)}</section>`; })()}
+    return `<div class="plist-title">Erfolge · ${n} / ${BADGES.length}</div><section class="card">${rankCard(n)}${badgesGrid(me, pl)}</section>`; })()}
   <div class="plist-title">Ziele</div>
   <section class="card plist">
     ${prow('target', 'var(--orange)', 'Kalorien & Makros', fmt(settings.goal) + ' kcal', 'goals')}
@@ -2192,6 +2272,16 @@ document.addEventListener('click', e => {
     case 'story-open': openStoryViewer(el.dataset.member); break;
     case 'story-add': $('#story-file')?.click(); break;
     case 'chat': openChat(); break;
+    case 'badge': openBadgeCard(el.dataset.badge); break;
+    case 'toggle-meal': {
+      const card = el.closest('.meal');
+      const open = !card.classList.contains('open');
+      card.classList.toggle('open', open);
+      card.querySelector('.meal-head')?.setAttribute('aria-expanded', open);
+      if (open) openMeals.add(card.dataset.meal); else openMeals.delete(card.dataset.meal);
+      Sound.tap();
+      break;
+    }
     case 'toggle-sound': settings.sound = settings.sound === false; saveSettings(); render(); if (settings.sound) Sound.success(); break;
     case 'members': openMembersSheet(); break;
     case 'products': openProductsSheet(); break;
