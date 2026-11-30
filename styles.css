@@ -499,7 +499,11 @@ svg { display: block; }
 .tab { position: relative; }
 .tab-dot { position: absolute; top: 9px; left: calc(50% + 8px); width: 9px; height: 9px; border-radius: 50%; background: #ff3b30; box-shadow: 0 0 0 2px #121214; }
 .chat-top { margin-bottom: 8px; }
-.sheet.full:has(#thread) { display: flex; flex-direction: column; overflow: hidden; padding-bottom: calc(var(--safe-b) + 70px); }
+/* Chatfenster: Eingabezeile immer sichtbar, bei offener Tastatur direkt darüber */
+.sheet.chat-sheet { display: flex; flex-direction: column; overflow: hidden; bottom: 0; padding-bottom: 0; transition: transform .32s var(--ease); }
+.sheet.chat-sheet::before { flex: none; }
+html.kb-open .sheet.chat-sheet { top: calc(var(--vvtop, 0px) + 6px); bottom: calc(var(--kb, 0px) + var(--ios-gap, 0px)); border-radius: 22px; }
+html.kb-open .sheet.chat-sheet::before, html.kb-open .chat-sheet .sheet-top small { display: none; }
 .thread { flex: 1; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 3px; padding: 6px 2px 10px; }
 .day-sep { align-self: center; font-size: 12px; color: var(--text-3); margin: 12px 0 6px; font-weight: 600; }
 .msg-row { display: flex; align-items: flex-end; gap: 8px; max-width: 86%; }
@@ -521,7 +525,8 @@ svg { display: block; }
 .sys { align-self: center; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); background: var(--card-2); border-radius: 14px; padding: 6px 12px 6px 6px; margin: 6px 0; animation: bubbleIn .3s var(--spring) both; }
 .sys svg { width: 13px; height: 13px; fill: #ff2d55; stroke: none; vertical-align: -1px; }
 .sys .st-thumb { width: 28px; height: 36px; }
-.chat-input { position: absolute; left: 0; right: 0; bottom: 0; display: flex; gap: 8px; padding: 10px 18px calc(var(--safe-b) + 70px); background: var(--bg); border-top: 1px solid var(--line); }
+.chat-input { flex: none; display: flex; gap: 8px; margin: 0 -18px; padding: 10px 18px calc(var(--safe-b) + 12px); background: var(--card); border-top: 1px solid var(--line); }
+html.kb-open .chat-input { padding-bottom: 10px; }
 .chat-input input { flex: 1; height: 44px; border-radius: 22px; border: 0; background: var(--card-2); padding: 0 16px; outline: none; }
 .send-btn { width: 44px; height: 44px; border-radius: 50%; background: var(--orange); color: var(--orange-ink); display: grid; place-items: center; flex: none; transition: transform .15s var(--spring); }
 .send-btn:active { transform: scale(.88) rotate(-12deg); }
@@ -551,3 +556,18 @@ svg { display: block; }
 @keyframes bigHeart { 0% { transform: scale(.2); opacity: 0; } 25% { transform: scale(1.1); opacity: 1; } 60% { transform: scale(1); opacity: 1; } 100% { transform: scale(1.2) translateY(-30px); opacity: 0; } }
 @keyframes floatHeart { 0% { opacity: 1; transform: rotate(var(--a)) translateY(0); } 100% { opacity: 0; transform: rotate(var(--a)) translateY(-120px) scale(1.4); } }
 .sys svg { display: inline-block; margin-right: 4px; }
+
+/* Story-Antwort über der Tastatur */
+html.kb-open .story-view .sv-foot { bottom: calc(var(--kb, 0px) + var(--ios-gap, 0px)); padding-bottom: 10px; }
+
+/* ---------- Siegesserie ---------- */
+.flame { display: inline-flex; align-items: baseline; gap: 1px; font-size: .85em; margin-left: 4px; vertical-align: 1px; }
+.flame b { font-weight: 800; color: var(--orange); font-size: .95em; }
+.flame { animation: flicker 1.6s ease-in-out infinite; transform-origin: 50% 90%; display: inline-flex; }
+@keyframes flicker { 0%, 100% { transform: scale(1) rotate(0); } 25% { transform: scale(1.08) rotate(-4deg); } 50% { transform: scale(.96) rotate(3deg); } 75% { transform: scale(1.05) rotate(-2deg); } }
+.streak-line { display: block; color: var(--orange); font-size: 13px; font-weight: 700; margin-bottom: 2px; }
+
+/* ---------- Konfetti beim Tagessieg ---------- */
+.confetti { position: absolute; inset: 0; z-index: 95; pointer-events: none; overflow: hidden; }
+.confetti i { position: absolute; top: -12px; left: var(--x); width: 8px; height: 12px; border-radius: 2px; animation: fall var(--t) var(--d) cubic-bezier(.25,.6,.4,1) forwards; }
+@keyframes fall { to { transform: translate3d(0, 105vh, 0) rotate(var(--r)); opacity: .9; } }

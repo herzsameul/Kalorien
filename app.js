@@ -3,7 +3,7 @@ import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { parseMeal } from './voice.js';
 
 /* ================= Grundlagen ================= */
-const APP_VERSION = '3.5.0';
+const APP_VERSION = '3.6.0';
 const MEALS = [
   { id: 'breakfast', label: 'Frühstück', short: 'Frühstück' },
   { id: 'lunch', label: 'Mittagessen', short: 'Mittag' },
@@ -78,6 +78,36 @@ const authArgs = () => ({ p_team: battle.team, p_member: battle.member, p_key: b
 const isAdmin = () => !!battle.admin && battle.admin === battle.member;
 
 if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
+
+/* ================= Soundeffekte ================= */
+// Kurze, selbst erzeugte Töne (keine Audiodateien). Abschaltbar im Profil.
+const Sound = (() => {
+  let ctx;
+  const ac = () => { ctx ||= new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state === 'suspended') ctx.resume(); return ctx; };
+  function tone(freq, dur, { type = 'sine', vol = 0.12, at = 0, slide = 0 } = {}) {
+    const a = ac(), t = a.currentTime + at;
+    const o = a.createOscillator(), g = a.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t);
+    if (slide) o.frequency.exponentialRampToValueAtTime(freq * slide, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(a.destination);
+    o.start(t); o.stop(t + dur + 0.03);
+  }
+  const fx = {
+    tap: () => tone(1100, 0.035, { type: 'triangle', vol: 0.04 }),
+    step: () => tone(1400, 0.03, { type: 'triangle', vol: 0.05 }),
+    add: () => { tone(520, 0.09); tone(780, 0.13, { at: 0.07 }); },
+    success: () => [523, 659, 784].forEach((f, i) => tone(f, 0.2, { at: i * 0.07, vol: 0.1 })),
+    send: () => tone(520, 0.14, { type: 'triangle', slide: 2.4, vol: 0.07 }),
+    receive: () => { tone(880, 0.09, { vol: 0.07 }); tone(1320, 0.12, { at: 0.07, vol: 0.06 }); },
+    like: () => { tone(660, 0.08, { slide: 1.5, vol: 0.09 }); tone(990, 0.12, { at: 0.06, vol: 0.07 }); },
+    del: () => tone(360, 0.14, { slide: 0.5, vol: 0.07 }),
+    win: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, i > 3 ? 0.3 : 0.16, { at: i * 0.11, type: 'triangle', vol: 0.1 })),
+  };
+  return new Proxy({}, { get: (_, k) => () => { if (settings.sound === false) return; try { fx[k]?.(); } catch {} } });
+})();
 
 /* ================= Berechnung ================= */
 const calc = (food, g) => ({ kcal: food.kcal * g / 100, p: (food.p || 0) * g / 100, c: (food.c || 0) * g / 100, f: (food.f || 0) * g / 100 });
@@ -569,10 +599,14 @@ function viewBattle() {
   const table = [...players].sort((a, b) => wins.get(b.id) - wins.get(a.id) || (b.me - a.me));
   const pts = p => `${wins.get(p.id)} ${wins.get(p.id) === 1 ? 'Punkt' : 'Punkte'}`;
 
+  // Siegesserie: wie viele Tage in Folge (bis gestern) jemand Tagessieger war
+  const streakOf = p => { let n = 0; for (let i = 1; i <= 60; i++) { const r = ranking(players, shiftKey(t, -i)); if (r[0]?.p.id === p.id) n++; else break; } return n; };
+  const flame = p => { const n = others ? streakOf(p) : 0; return n >= 2 ? ` <span class="flame" title="${n} Siege in Folge">🔥<b>${n}</b></span>` : ''; };
   const yr = ranking(players, y);
   const banner = others && yr.length ? `<section class="card winner-banner">
       <span class="trophy">🏆</span>
-      <div><small>Gestern gewonnen</small><b>${yr[0].p.me ? 'Du!' : esc(yr[0].p.name)}</b>
+      <div><small>Gestern gewonnen</small><b>${yr[0].p.me ? 'Du!' : esc(yr[0].p.name)}${flame(yr[0].p)}</b>
+      ${streakOf(yr[0].p) >= 2 ? `<span class="streak-line">${streakOf(yr[0].p)} Siege in Folge</span>` : ''}
       <span class="muted small num">${fmt(yr[0].d.kcal)} kcal · ${fmt(pctOf(yr[0].d))} % vom Ziel</span></div>
     </section>` : '';
 
@@ -585,13 +619,13 @@ function viewBattle() {
     <div class="podium">
       ${podiumOrder.map(i => `<div class="pod pod-${i + 1}">
         ${storyAvatar(top[i], 'lg ' + medals[i])}
-        <div class="pod-name">${esc(top[i].name)}${top[i].me ? ' <span class="you">du</span>' : ''}</div>
+        <div class="pod-name">${esc(top[i].name)}${flame(top[i])}${top[i].me ? ' <span class="you">du</span>' : ''}</div>
         <div class="pod-pts num">${pts(top[i])}</div>
         <div class="pod-block ${medals[i]}"><span>${i + 1}</span></div>
       </div>`).join('')}
     </div>
     ${table.length > 3 ? `<ul class="rank-list">${table.slice(3).map((p, i) => `<li>
-      <span class="rk num">${i + 4}</span>${storyAvatar(p)}<span class="nm">${pname(p)}</span><b class="num">${pts(p)}</b></li>`).join('')}</ul>` : ''}
+      <span class="rk num">${i + 4}</span>${storyAvatar(p)}<span class="nm">${pname(p)}${flame(p)}</span><b class="num">${pts(p)}</b></li>`).join('')}</ul>` : ''}
   </section>` : '';
 
   // Heute live
@@ -602,7 +636,7 @@ function viewBattle() {
     <ul class="live">
       ${tr.map((x, i) => `<li class="${x.p.me ? 'me' : ''}">
         <span class="rk num">${i + 1}</span>${storyAvatar(x.p)}
-        <div class="who"><div class="nm">${pname(x.p)}</div><div class="bar"><i style="transform:scaleX(${clamp(pctOf(x.d) / 100, 0, 1)})"></i></div></div>
+        <div class="who"><div class="nm">${pname(x.p)}${flame(x.p)}</div><div class="bar"><i style="transform:scaleX(${clamp(pctOf(x.d) / 100, 0, 1)})"></i></div></div>
         <div class="kc num"><b>${fmt(x.d.kcal)}</b><small>${fmt(pctOf(x.d))} %</small></div>
       </li>`).join('')}
       ${without.map(p => `<li class="idle"><span class="rk">–</span>${storyAvatar(p)}<div class="who"><div class="nm">${pname(p)}</div></div><div class="kc"><small>noch nichts</small></div></li>`).join('')}
@@ -621,6 +655,10 @@ function viewBattle() {
     </div>`).join('') : '<p class="hint">Noch keine abgeschlossenen Tage.</p>'}
   </section>` : '';
 
+  if (others && yr[0]?.p.me && store.get('kt_won_seen', '') !== y) {
+    store.set('kt_won_seen', y);
+    setTimeout(() => { Sound.win(); confetti(); }, 450);
+  }
   return head + storiesStrip(players) + banner + podium + today + history + `
   <section class="card">
     <div class="card-title"><h2>Einladung</h2></div>
@@ -808,6 +846,7 @@ function openWeightSheet({ key = null, past = false } = {}) {
   sheet.addEventListener('click', e => {
     const st = e.target.closest('[data-wstep]');
     if (st) {
+      Sound.step();
       const v = parseNum(input.value.trim() || before) || 0;
       input.value = fmtKg(Math.max(0, v + +st.dataset.wstep));
       input.classList.remove('bump'); void input.offsetWidth; input.classList.add('bump');
@@ -995,7 +1034,7 @@ function openStoryViewer(startMember) {
       const s = storiesOf(order[mi])[si];
       s.liked = !s.liked; s.likes = Math.max(0, (s.likes || 0) + (s.liked ? 1 : -1));
       b.classList.toggle('on', s.liked); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop');
-      if (s.liked) heartBurst(root);
+      if (s.liked) { heartBurst(root); Sound.like(); }
       navigator.vibrate?.(15);
       rpc('battle_story_like', { ...authArgs(), p_story: s.id, p_like: s.liked }).then(() => pullChat()).catch(() => toast('Like nicht gespeichert – Supabase-Einrichtung fehlt?'));
       saveBattle();
@@ -1022,6 +1061,12 @@ function openStoryViewer(startMember) {
   show();
 }
 
+function confetti() {
+  const box = document.createElement('div'); box.className = 'confetti';
+  const colors = ['#ff9500', '#30d158', '#ffd60a', '#ff2d55', '#64d2ff', '#bf5af2'];
+  box.innerHTML = Array.from({ length: 40 }, (_, i) => `<i style="--x:${Math.round(Math.random() * 100)}vw;--r:${Math.round(Math.random() * 720 - 360)}deg;--d:${(Math.random() * 0.5).toFixed(2)}s;--t:${(1.6 + Math.random()).toFixed(2)}s;background:${colors[i % colors.length]}"></i>`).join('');
+  document.body.appendChild(box); setTimeout(() => box.remove(), 3200);
+}
 function heartBurst(root) {
   const box = document.createElement('div'); box.className = 'heart-burst';
   box.innerHTML = ICON.heart + Array.from({ length: 6 }, (_, i) => `<i style="--a:${-60 + i * 24}deg;--d:${i * 40}ms">${ICON.heart}</i>`).join('');
@@ -1041,7 +1086,9 @@ function pullChat(full = false) {
       const rows = (await rpc('battle_chat_list', { ...authArgs(), p_since: since })) || [];
       const keep = chatMsgs().filter(m => !m.temp && (full ? m.created_at < since : true));
       const map = new Map(keep.map(m => [m.id, m]));
+      const fresh = rows.filter(r => !map.has(r.id) && r.sender !== battle.member && r.created_at > (battle.chatRead || ''));
       for (const r of rows) map.set(r.id, r);
+      if (fresh.length && battle.chatSince) Sound.receive();
       battle.chat = [...map.values()].sort((a, b) => a.created_at.localeCompare(b.created_at)).slice(-500);
       battle.chatSince = rows.reduce((t, r) => (r.created_at > t ? r.created_at : t), battle.chatSince || '');
       battle.chatError = '';
@@ -1058,6 +1105,7 @@ function pullChat(full = false) {
 async function sendChat(text, storyId = null) {
   const temp = { id: 'tmp-' + uid(), temp: true, sender: battle.member, kind: storyId ? 'story_reply' : 'text', body: text, story_id: storyId, created_at: new Date().toISOString() };
   (battle.chat ||= []).push(temp);
+  Sound.send();
   if (chatIsOpen) renderChat();
   try {
     temp.id = await rpc('battle_chat_send', { ...authArgs(), p_body: text, p_story: storyId });
@@ -1084,7 +1132,7 @@ function openChat() {
     <form class="chat-input" id="chat-form">
       <input id="chat-text" placeholder="Nachricht an alle …" autocomplete="off" maxlength="1000" enterkeyhint="send">
       <button class="send-btn" type="submit" aria-label="Senden">${ICON.send}</button>
-    </form>`, { full: true, onClose: () => { chatIsOpen = false; clearInterval(poll); markChatRead(); } });
+    </form>`, { full: true, cls: 'chat-sheet', onClose: () => { chatIsOpen = false; clearInterval(poll); markChatRead(); } });
   const poll = setInterval(() => { if (document.visibilityState === 'visible') pullChat(); }, 4000);
   sheet.querySelector('#chat-form').addEventListener('submit', e => {
     e.preventDefault();
@@ -1213,6 +1261,7 @@ const PI = {
   down: '<svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>',
   up: '<svg viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M4 21h16"/></svg>',
   trash: '<svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>',
+  sound: '<svg viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>',
   chat: '<svg viewBox="0 0 24 24"><path d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.4A8.5 8.5 0 1 1 21 12z"/></svg>',
   users: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/></svg>',
 };
@@ -1256,6 +1305,7 @@ function viewProfile() {
   <div class="plist-title">App & Daten</div>
   <section class="card plist">
     ${!standalone ? prow('phone', '#64d2ff', 'Zum Home-Bildschirm', null, 'install') : ''}
+    ${prow('sound', '#ff9f0a', 'Töne', settings.sound === false ? 'Aus' : 'An', 'toggle-sound')}
     ${prow('down', '#5e5ce6', 'Backup exportieren', null, 'export')}
     ${prow('up', '#5e5ce6', 'Backup importieren', null, 'import')}
     ${prow('trash', '#ff453a', '<span style="color:var(--danger)">Alle Daten löschen</span>', null, 'reset')}
@@ -1386,13 +1436,30 @@ function openInstallSheet() {
     <p class="muted small">Danach die App nur noch über das Icon öffnen. Daten aus dem Browser übernimmst du mit „Backup exportieren“ und in der App „Backup importieren“.</p>`);
 }
 
+/* ---------- Tastatur (iPhone): sichtbaren Bereich messen ---------- */
+// iOS verkleinert bei offener Tastatur nur den sichtbaren Bereich. Wir messen ihn und schieben
+// Chat-Eingabe und Story-Antwort direkt über Tastatur + Tastaturleiste.
+function updateKeyboard() {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+  const r = document.documentElement;
+  r.style.setProperty('--kb', kb + 'px');
+  r.style.setProperty('--vvtop', Math.round(vv.offsetTop) + 'px');
+  r.classList.toggle('kb-open', kb > 120);
+  if (kb > 120) { const t = $('#thread'); if (t) t.scrollTop = t.scrollHeight; }
+}
+window.visualViewport?.addEventListener('resize', updateKeyboard);
+window.visualViewport?.addEventListener('scroll', updateKeyboard);
+document.addEventListener('focusout', () => setTimeout(updateKeyboard, 250));
+
 /* ================= Sheets ================= */
 let sheetCleanup = null, sheetHistory = false;
-function openSheet(html, { full = false, onClose } = {}) {
+function openSheet(html, { full = false, onClose, cls = '' } = {}) {
   const root = $('#sheet-root');
   const wasOpen = root.classList.contains('open');
   runSheetCleanup();
-  root.innerHTML = `<div class="backdrop" data-action="close-sheet"></div><div class="sheet ${full ? 'full' : ''}" role="dialog" aria-modal="true">${full ? '' : '<div class="grabber"></div>'}${html}</div>`;
+  root.innerHTML = `<div class="backdrop" data-action="close-sheet"></div><div class="sheet ${full ? 'full' : ''} ${cls}" role="dialog" aria-modal="true">${full ? '' : '<div class="grabber"></div>'}${html}</div>`;
   root.classList.add('open');
   if (wasOpen) root.classList.add('show');
   else requestAnimationFrame(() => requestAnimationFrame(() => root.classList.add('show')));
@@ -1489,6 +1556,7 @@ function openFoodSheet(food, { entry = null, fromAdd = false, preset = null, onD
   sheet.addEventListener('click', e => {
     const st = e.target.closest('[data-step]');
     if (st) {
+      Sound.step();
       const up = +st.dataset.step > 0;
       if (mode === 'piece') { const n = grams / pieceG; grams = Math.round(Math.max(0, up ? Math.floor(n + 1e-9) + 1 : Math.ceil(n - 1e-9) - 1) * pieceG * 10) / 10; }
       else { grams = Math.max(0, up ? Math.floor(grams / 10 + 1e-9) * 10 + 10 : Math.ceil(grams / 10 - 1e-9) * 10 - 10); }
@@ -1544,6 +1612,7 @@ function deleteEntry(k, id) {
   const idx = list.findIndex(e => e.id === id);
   if (idx < 0) return;
   const [removed] = list.splice(idx, 1);
+  Sound.del();
   if (!list.length) delete log[k];
   changedDay(k); render();
   toast(`${removed.name} gelöscht`, 'Rückgängig', () => { (log[k] ||= []).splice(idx, 0, removed); changedDay(k); render(); });
@@ -1956,6 +2025,7 @@ function toast(text, actionLabel, action) {
 
 /* ---------- Erfolgs-Animation ---------- */
 function flashSuccess(text = 'Gespeichert') {
+  Sound.success();
   const el = document.createElement('div');
   el.className = 'flash';
   el.innerHTML = `<div class="flash-badge"><div class="sparks">${Array.from({ length: 12 }, (_, i) => `<i style="--a:${i * 30}deg;--c:${['var(--orange)', 'var(--green)', '#ffd60a'][i % 3]}"></i>`).join('')}</div><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-16"/></svg><span>${esc(text)}</span></div>`;
@@ -1970,6 +2040,7 @@ document.addEventListener('click', e => {
   if (!el) return;
   switch (el.dataset.action) {
     case 'nav': {
+      Sound.tap();
       const icon = el.querySelector('svg');
       icon?.classList.remove('hop'); void icon?.offsetWidth; icon?.classList.add('hop');
       if (state.view !== el.dataset.view) go(el.dataset.view);
@@ -2005,6 +2076,7 @@ document.addEventListener('click', e => {
     case 'story-open': openStoryViewer(el.dataset.member); break;
     case 'story-add': $('#story-file')?.click(); break;
     case 'chat': openChat(); break;
+    case 'toggle-sound': settings.sound = settings.sound === false; saveSettings(); render(); if (settings.sound) Sound.success(); break;
     case 'members': openMembersSheet(); break;
     case 'products': openProductsSheet(); break;
     case 'install': openInstallSheet(); break;
