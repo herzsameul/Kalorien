@@ -3,7 +3,7 @@ import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { parseMeal } from './voice.js';
 
 /* ================= Grundlagen ================= */
-const APP_VERSION = '3.12.0';
+const APP_VERSION = '3.13.0';
 const MEALS = [
   { id: 'breakfast', label: 'Frühstück', short: 'Frühstück' },
   { id: 'lunch', label: 'Mittagessen', short: 'Mittag' },
@@ -161,6 +161,8 @@ function render() {
     v.classList.add('pod-in'); setTimeout(() => v.classList.remove('pod-in'), 1000);
   }
   if (wPrev) morphWeightChart(wPrev);
+  if (state.view === 'battle' && state.bTab === 'progress') hydrateProgress();
+  const bt = v.querySelector('.b-tabs'); if (bt) requestAnimationFrame(() => requestAnimationFrame(() => bt.style.setProperty('--seg', bt.dataset.to)));
   v.querySelectorAll('[data-count]').forEach(countUp);
   updateBadges();
   // Ring und Balken animiert auf ihren Zielwert bringen
@@ -584,8 +586,9 @@ function pullBattle() {
       try { battle.stories = (await rpc('battle_story_list2', { p_team: battle.team, p_member: battle.member })) || []; }
       catch { try { battle.stories = (await rpc('battle_story_list', { p_team: battle.team })) || []; } catch {} }
       syncWeights();
+      const pgChanged = await pullProgress();
       try { battle.admin = (await rpc('battle_admin_get', { p_team: battle.team })) || ''; battle.adminSetup = true; } catch { battle.adminSetup = false; }
-      battle.changed = before !== JSON.stringify([battle.rows, battle.profiles, battle.stories]);
+      battle.changed = pgChanged || before !== JSON.stringify([battle.rows, battle.profiles, battle.stories]);
     } catch { battle.error = 'Synchronisierung fehlgeschlagen'; battle.changed = true; }
     saveBattle();
     checkNewBadges();
@@ -869,14 +872,21 @@ function viewBattle() {
     store.set('kt_won_seen', y);
     setTimeout(() => { Sound.win(); confetti(); }, 450);
   }
-  return head + storiesStrip(players) + banner + podium + today + history + `
+  const seg = `<div class="segmented b-tabs" style="--seg:${state.bPaneAnim ? (state.bTab === 'progress' ? 0 : 1) : (state.bTab === 'progress' ? 1 : 0)}" data-to="${state.bTab === 'progress' ? 1 : 0}"><span class="seg-ind"></span>
+    <button class="${state.bTab !== 'progress' ? 'active' : ''}" data-action="b-tab" data-tab="rank">🏆 Rangliste</button>
+    <button class="${state.bTab === 'progress' ? 'active' : ''}" data-action="b-tab" data-tab="progress">📸 Progress</button>
+  </div>`;
+  const paneCls = `b-pane ${state.bPaneAnim ? 'pane-in' : ''}" style="--pd:${state.bPaneAnim || 0}`;
+  state.bPaneAnim = 0;
+  if (state.bTab === 'progress') return head + seg + `<div class="${paneCls}">${viewProgress(players)}</div>`;
+  return head + seg + `<div class="${paneCls}">` + storiesStrip(players) + banner + podium + today + history + `
   <section class="card">
     <div class="card-title"><h2>Einladung</h2></div>
     <p class="muted small" style="margin:0 0 10px">${others ? '' : 'Noch allein hier. '}Nur wer diesen Code hat, sieht eure Tageswerte. Bis zu 5 Teilnehmer.</p>
     <div class="code">${esc(battle.team)}</div>
     <button class="btn block" style="margin-top:10px" data-action="battle-share">Einladungslink senden</button>
   </section>
-  <p class="sync">${battle.error ? esc(battle.error) : battle.synced ? 'Synchronisiert um ' + new Date(battle.synced).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : ''}</p>`;
+  <p class="sync">${battle.error ? esc(battle.error) : battle.synced ? 'Synchronisiert um ' + new Date(battle.synced).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : ''}</p></div>`;
 }
 
 function battleSetup() {
@@ -905,7 +915,7 @@ async function battleStart() {
     code = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_');
   }
   settings.name = name; saveSettings();
-  battle.team = code; battle.rows = []; battle.wrows = []; battle.wShared = false; battle.error = ''; saveBattle();
+  battle.team = code; battle.rows = []; battle.wrows = []; battle.wShared = false; battle.progress = []; battle.error = ''; saveBattle();
   for (let i = 0; i <= 31; i++) { const k = shiftKey(todayKey(), -i); if (dayEntries(k).length) pending.add(k); }
   pending.add(todayKey()); savePending();
   state.joinCode = '';
@@ -1262,22 +1272,68 @@ function weightPointer(e) {
 document.addEventListener('pointerdown', weightPointer);
 document.addEventListener('pointermove', e => { if (e.buttons || e.pointerType === 'mouse') { if (e.target.closest?.('#w-chart')) weightPointer(e); } });
 
+/* ---------- Mini-Kalender (Gewicht, Progress) ---------- */
+const dpText = d => { const today = todayKey();
+  return (d === today ? 'Heute, ' : d === shiftKey(today, -1) ? 'Gestern, ' : keyToDate(d).toLocaleDateString('de-DE', { weekday: 'short' }) + ', ')
+    + keyToDate(d).toLocaleDateString('de-DE', { day: 'numeric', month: 'short', ...(d.slice(0, 4) !== today.slice(0, 4) ? { year: 'numeric' } : {}) }); };
+const datePickerBtn = id => `<button type="button" class="w-datebtn" id="${id}-datebtn" aria-expanded="false"><span class="w-cal-ic">📅</span><b id="${id}-datetext"></b><span class="w-chev">${ICON.right}</span></button>`;
+const datePickerPanel = id => `<div class="w-calwrap" id="${id}-calwrap"><div class="w-calinner"><div class="w-cal" id="${id}-cal"></div></div></div>`;
+// Knopf + aufklappbare Monatsansicht. has(k) = Punkt unter dem Tag, onPick(k) = Tag gewählt
+function mountDatePicker(root, id, { date, has = () => false, onPick = () => {} }) {
+  const today = todayKey();
+  const wrap = root.querySelector(`#${id}-calwrap`), cal = root.querySelector(`#${id}-cal`), btn = root.querySelector(`#${id}-datebtn`);
+  let month = date.slice(0, 7);
+  const draw = () => {
+    const [y, m] = month.split('-').map(Number);
+    const first = new Date(y, m - 1, 1), days = new Date(y, m, 0).getDate();
+    const cells = Array.from({ length: (first.getDay() + 6) % 7 }, () => '<span></span>');
+    for (let d = 1; d <= days; d++) {
+      const k = `${month}-${String(d).padStart(2, '0')}`;
+      cells.push(`<button type="button" class="w-day ${k === date ? 'sel' : ''} ${k === today ? 'today' : ''} ${has(k) ? 'has' : ''}" data-day="${k}" ${k > today ? 'disabled' : ''}>${d}</button>`);
+    }
+    cal.innerHTML = `<div class="w-calhead">
+        <button type="button" class="icon-btn sm" data-cal="-1" aria-label="Vorheriger Monat">${ICON.left}</button>
+        <b>${first.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })}</b>
+        <button type="button" class="icon-btn sm" data-cal="1" aria-label="Nächster Monat" ${month < today.slice(0, 7) ? '' : 'disabled'}>${ICON.right}</button>
+      </div>
+      <div class="w-week">${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map(w => `<span>${w}</span>`).join('')}</div>
+      <div class="w-days">${cells.join('')}</div>`;
+  };
+  const toggle = open => {
+    open ??= !wrap.classList.contains('open');
+    if (open) { month = date.slice(0, 7); draw(); }
+    wrap.classList.toggle('open', open); btn.setAttribute('aria-expanded', open); btn.classList.toggle('open', open);
+  };
+  const setText = () => { root.querySelector(`#${id}-datetext`).textContent = dpText(date); };
+  btn.addEventListener('click', () => { Sound.tap(); toggle(); });
+  cal.addEventListener('click', e => {
+    const nav = e.target.closest('[data-cal]');
+    if (nav && !nav.disabled) {
+      const [y, m] = month.split('-').map(Number), n = new Date(y, m - 1 + +nav.dataset.cal, 1);
+      month = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}`;
+      Sound.tap(); draw();
+      cal.querySelector('.w-days').classList.add(+nav.dataset.cal < 0 ? 'from-l' : 'from-r');
+      return;
+    }
+    const day = e.target.closest('[data-day]');
+    if (day && !day.disabled) { Sound.step(); date = day.dataset.day; setText(); draw(); onPick(date); setTimeout(() => toggle(false), 140); }
+  });
+  setText();
+  return { get date() { return date; }, toggle };
+}
+
 // „Gewicht eintragen“: Datum wählbar (Mini-Kalender), großes Zahlenfeld, Schnellknöpfe
 function openWeightSheet({ key = null, past = false } = {}) {
   const today = todayKey();
   let date = key && weights[key] != null ? key : past ? shiftKey(today, -1) : today;
-  let calMonth = date.slice(0, 7);   // 'YYYY-MM'
   const prevBefore = d => sortedWeights().filter(([k]) => k < d).pop();
   const startFor = d => weights[d] ?? prevBefore(d)?.[1] ?? sortedWeights().find(([k]) => k > d)?.[1] ?? 75;
-  const dateText = d => (d === today ? 'Heute, ' : d === shiftKey(today, -1) ? 'Gestern, ' : keyToDate(d).toLocaleDateString('de-DE', { weekday: 'short' }) + ', ')
-    + keyToDate(d).toLocaleDateString('de-DE', { day: 'numeric', month: 'short', ...(d.slice(0, 4) !== today.slice(0, 4) ? { year: 'numeric' } : {}) });
   const sheet = openSheet(`
     <div class="sheet-top">
-      <div class="grow"><h2>${key ? 'Gewicht bearbeiten' : 'Gewicht eintragen'}</h2>
-        <button class="w-datebtn" id="kg-datebtn" aria-expanded="false"><span class="w-cal-ic">📅</span><b id="kg-datetext"></b><span class="w-chev">${ICON.right}</span></button></div>
+      <div class="grow"><h2>${key ? 'Gewicht bearbeiten' : 'Gewicht eintragen'}</h2>${datePickerBtn('kg')}</div>
       <button class="icon-btn" data-action="close-sheet" aria-label="Schließen">${ICON.close}</button>
     </div>
-    <div class="w-calwrap" id="kg-calwrap"><div class="w-calinner"><div class="w-cal" id="kg-cal"></div></div></div>
+    ${datePickerPanel('kg')}
     <div class="w-entry">
       <button class="round-btn" data-wstep="-0.1" aria-label="0,1 kg weniger">${ICON.minus}</button>
       <label class="big-field"><input id="kg" type="text" inputmode="decimal" aria-label="Gewicht in kg"><span>kg</span></label>
@@ -1294,7 +1350,6 @@ function openWeightSheet({ key = null, past = false } = {}) {
       <button class="btn primary" id="kg-save">Speichern</button>
     </div>`);
   const input = sheet.querySelector('#kg'), cmp = sheet.querySelector('#kg-cmp');
-  const wrap = sheet.querySelector('#kg-calwrap'), cal = sheet.querySelector('#kg-cal'), dbtn = sheet.querySelector('#kg-datebtn');
   let before = '';
 
   // Vergleich mit dem letzten Eintrag VOR dem gewählten Tag
@@ -1309,7 +1364,6 @@ function openWeightSheet({ key = null, past = false } = {}) {
   // Datum übernehmen: Zahlenfeld, Hinweis, Löschen-Knopf anpassen
   const setDate = d => {
     date = d;
-    sheet.querySelector('#kg-datetext').textContent = dateText(d);
     input.value = fmtKg(startFor(d)); before = input.value;
     const exists = weights[d] != null;
     const up = sheet.querySelector('#kg-update');
@@ -1319,47 +1373,9 @@ function openWeightSheet({ key = null, past = false } = {}) {
     input.classList.remove('bump'); void input.offsetWidth; input.classList.add('bump');
     showCmp();
   };
-  // Mini-Kalender (Monatsansicht, Montag zuerst)
-  const drawCal = () => {
-    const [y, m] = calMonth.split('-').map(Number);
-    const first = new Date(y, m - 1, 1), days = new Date(y, m, 0).getDate();
-    const lead = (first.getDay() + 6) % 7;
-    const cells = [];
-    for (let i = 0; i < lead; i++) cells.push('<span></span>');
-    for (let d = 1; d <= days; d++) {
-      const k = `${calMonth}-${String(d).padStart(2, '0')}`;
-      const fut = k > today;
-      cells.push(`<button class="w-day ${k === date ? 'sel' : ''} ${k === today ? 'today' : ''} ${weights[k] != null ? 'has' : ''}" data-day="${k}" ${fut ? 'disabled' : ''}>${d}</button>`);
-    }
-    const canNext = calMonth < today.slice(0, 7);
-    cal.innerHTML = `<div class="w-calhead">
-        <button class="icon-btn sm" data-cal="-1" aria-label="Vorheriger Monat">${ICON.left}</button>
-        <b>${first.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })}</b>
-        <button class="icon-btn sm" data-cal="1" aria-label="Nächster Monat" ${canNext ? '' : 'disabled'}>${ICON.right}</button>
-      </div>
-      <div class="w-week">${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map(w => `<span>${w}</span>`).join('')}</div>
-      <div class="w-days">${cells.join('')}</div>`;
-  };
-  const toggleCal = open => {
-    open ??= !wrap.classList.contains('open');
-    if (open) { calMonth = date.slice(0, 7); drawCal(); }
-    wrap.classList.toggle('open', open); dbtn.setAttribute('aria-expanded', open); dbtn.classList.toggle('open', open);
-  };
-  dbtn.addEventListener('click', () => { Sound.tap(); toggleCal(); });
-  cal.addEventListener('click', e => {
-    const nav = e.target.closest('[data-cal]');
-    if (nav && !nav.disabled) {
-      const [y, m] = calMonth.split('-').map(Number), n = new Date(y, m - 1 + +nav.dataset.cal, 1);
-      calMonth = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}`;
-      Sound.tap(); drawCal();
-      cal.querySelector('.w-days').classList.add(+nav.dataset.cal < 0 ? 'from-l' : 'from-r');
-      return;
-    }
-    const day = e.target.closest('[data-day]');
-    if (day && !day.disabled) { Sound.step(); setDate(day.dataset.day); drawCal(); setTimeout(() => toggleCal(false), 140); }
-  });
+  const dp = mountDatePicker(sheet, 'kg', { date, has: k => weights[k] != null, onPick: setDate });
 
-  input.addEventListener('focus', () => { before = input.value; input.placeholder = before; input.value = ''; toggleCal(false); });
+  input.addEventListener('focus', () => { before = input.value; input.placeholder = before; input.value = ''; dp.toggle(false); });
   input.addEventListener('blur', () => { if (!input.value.trim()) input.value = before; showCmp(); });
   input.addEventListener('input', showCmp);
   sheet.addEventListener('click', e => {
@@ -1385,7 +1401,313 @@ function openWeightSheet({ key = null, past = false } = {}) {
     toast('Eintrag gelöscht', 'Rückgängig', () => { weights[k] = old; saveWeights(); weightChanged(k); render(); });
   });
   setDate(date);
-  if (past) toggleCal(true);
+  if (past) dp.toggle(true);
+}
+
+/* ---------- Progress-Bilder (Battle → Progress) ---------- */
+// Bilder liegen komprimiert in Supabase (wie Stories). Kleine Vorschaubilder werden
+// zusätzlich im Gerät (IndexedDB) gemerkt, damit die Timeline sofort und ohne Datenverbrauch lädt.
+const imgCache = (() => {
+  let dbp;
+  const open = () => dbp ||= new Promise((res, rej) => {
+    const r = indexedDB.open('kalorien-img', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('img');
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+  const run = async (mode, fn) => {
+    const db = await open();
+    return new Promise((res, rej) => { const t = db.transaction('img', mode); const q = fn(t.objectStore('img')); t.oncomplete = () => res(q?.result); t.onerror = () => rej(t.error); });
+  };
+  return {
+    get: k => run('readonly', s => s.get(k)).catch(() => null),
+    set: (k, v) => run('readwrite', s => s.put(v, k)).catch(() => {}),
+    del: k => run('readwrite', s => s.delete(k)).catch(() => {}),
+  };
+})();
+const pgMem = new Map();          // "id|t" / "id|f" → data-URL (im Speicher)
+const pgLoading = new Map();
+function pgImage(id, full = false) {
+  const key = id + (full ? '|f' : '|t');
+  if (pgMem.has(key)) return Promise.resolve(pgMem.get(key));
+  if (pgLoading.has(key)) return pgLoading.get(key);
+  const p = (async () => {
+    let src = full ? null : await imgCache.get(key);
+    if (!src) {
+      src = safeImg(await rpc('battle_progress_image', { ...authArgs(), p_id: id, p_full: full }));
+      if (src && !full) imgCache.set(key, src);
+    }
+    if (src) pgMem.set(key, src);
+    return src;
+  })().finally(() => pgLoading.delete(key));
+  pgLoading.set(key, p);
+  return p;
+}
+async function pullProgress() {
+  if (!battle.key) return false;
+  try {
+    const rows = (await rpc('battle_progress_list', authArgs())) || [];
+    const next = rows.map(r => ({ id: r.id, member: r.member, day: String(r.day).slice(0, 10), caption: r.caption || '', ratio: +r.ratio || 0.75, created_at: r.created_at }));
+    const changed = JSON.stringify(next) !== JSON.stringify(battle.progress || []) || battle.pgSetup === false;
+    battle.progress = next; battle.pgSetup = true;
+    return changed;
+  } catch (e) {
+    if (/kicked/i.test(e.message)) { leaveKicked(); return false; }
+    if (/battle_progress|function|schema cache|404/i.test(e.message)) { const ch = battle.pgSetup !== false; battle.pgSetup = false; return ch; }
+    return false;
+  }
+}
+const pgSorted = () => [...(battle.progress || [])].sort((a, b) => b.day.localeCompare(a.day) || String(b.created_at).localeCompare(String(a.created_at)));
+const longDate = k => keyToDate(k).toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' });
+
+function viewProgress(players) {
+  const byId = new Map(players.map(p => [p.id, p]));
+  const all = pgSorted().filter(g => byId.has(g.member));
+  if (state.pgFilter && !byId.has(state.pgFilter)) state.pgFilter = '';
+  const list = state.pgFilter ? all.filter(g => g.member === state.pgFilter) : all;
+  const mine = all.filter(g => g.member === battle.member);
+  const posters = players.filter(p => all.some(g => g.member === p.id));
+  const filter = posters.length ? `<div class="pg-filter">
+      <button class="pg-fchip ${!state.pgFilter ? 'on' : ''}" data-action="pg-filter" data-id="">Alle</button>
+      ${posters.map(p => `<button class="pg-fchip ${state.pgFilter === p.id ? 'on' : ''}" data-action="pg-filter" data-id="${esc(p.id)}">${avatar(p, 'xs')}<span>${p.me ? 'Ich' : esc(p.name)}</span></button>`).join('')}
+    </div>` : '';
+  const top = `<div class="pg-actions">
+      <button class="btn primary pg-add" data-action="pg-add">${ICON.plus} Update posten</button>
+      ${mine.length >= 2 ? `<button class="btn pg-cmp-btn" data-action="pg-compare" aria-label="Vorher / Nachher vergleichen">⇄ Vergleich</button>` : ''}
+    </div>`;
+  if (battle.pgSetup === false) return top.replace('data-action="pg-add"', 'data-action="pg-add" disabled') + `<section class="card pg-empty"><span>🛠️</span><p>Für Progress-Bilder muss einmalig das neue SQL in Supabase ausgeführt werden.</p></section>`;
+  if (!list.length) return top + filter + `<section class="card pg-empty"><span>📸</span>
+      <p><b>Noch keine Progress-Bilder</b>${state.pgFilter ? '' : ' – poste dein erstes Update!'}</p>
+      <small>Alle im Battle sehen deine Updates – so motiviert ihr euch gegenseitig.</small></section>`;
+  return top + filter + `<div class="pg-timeline">${list.map((g, i) => {
+    const p = byId.get(g.member);
+    const src = pgMem.get(g.id + '|t');
+    return `<article class="card pg-item" style="--i:${Math.min(i, 6)}">
+      <header class="pg-head">${avatar(p, 'sm')}<div class="pg-who"><b>${esc(p.name)}${p.me ? ' <span class="you">du</span>' : ''}</b><small>${longDate(g.day)}</small></div>
+        ${p.me ? `<button class="icon-btn pg-more" data-action="pg-edit" data-id="${g.id}" aria-label="Bearbeiten">${PI.pen}</button>` : ''}</header>
+      <button class="pg-img ${src ? 'loaded' : ''}" data-action="pg-open" data-id="${g.id}" style="aspect-ratio:${g.ratio}" aria-label="Bild groß anzeigen">
+        <img ${src ? `src="${src}"` : ''} data-pg-thumb="${g.id}" alt="" decoding="async">
+      </button>
+      ${g.caption ? `<p class="pg-cap">${esc(g.caption)}</p>` : ''}
+    </article>`;
+  }).join('')}</div>`;
+}
+// Vorschaubilder nachladen, sobald sie in die Nähe des Bildschirms kommen
+const pgObserver = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => {
+  if (!e.isIntersecting) return;
+  pgObserver.unobserve(e.target); loadThumb(e.target);
+}), { rootMargin: '600px 0px' }) : null;
+function loadThumb(img) {
+  pgImage(img.dataset.pgThumb).then(src => {
+    if (!src || !img.isConnected) return;
+    img.src = src;
+    const show = () => img.closest('.pg-img')?.classList.add('loaded');
+    img.decode ? img.decode().then(show, show) : show();
+  }).catch(() => {});
+}
+function hydrateProgress() {
+  document.querySelectorAll('img[data-pg-thumb]:not([src])').forEach(img => pgObserver ? pgObserver.observe(img) : loadThumb(img));
+}
+
+// Foto auf Größe bringen: lange Seite max, JPEG, bis es unter maxLen bleibt
+async function shrinkPhoto(file, max, maxLen, q0 = 0.8) {
+  const bmp = await createImageBitmap(file);
+  const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const cv = document.createElement('canvas');
+  cv.width = Math.round(bmp.width * scale); cv.height = Math.round(bmp.height * scale);
+  cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
+  let q = q0, url = cv.toDataURL('image/jpeg', q);
+  while (url.length > maxLen && q > 0.35) { q -= 0.1; url = cv.toDataURL('image/jpeg', q); }
+  return { url, ratio: +(bmp.width / bmp.height).toFixed(3) };
+}
+
+// Popup: neues Update posten oder eigenes bearbeiten
+function openProgressSheet(edit = null) {
+  if (!battle.team) { toast('Starte zuerst ein Battle'); return; }
+  let photo = null;   // { image, thumb, ratio }
+  const g = edit && battle.progress.find(x => x.id === edit);
+  const sheet = openSheet(`
+    <div class="sheet-top">
+      <div class="grow"><h2>${g ? 'Update bearbeiten' : 'Progress-Update'}</h2>${datePickerBtn('pg')}</div>
+      <button class="icon-btn" data-action="close-sheet" aria-label="Schließen">${ICON.close}</button>
+    </div>
+    ${datePickerPanel('pg')}
+    <div class="pg-pick ${g ? 'has' : ''}" id="pg-pick" style="${g ? `aspect-ratio:${g.ratio}` : ''}">
+      ${g ? `<img id="pg-prev" src="${pgMem.get(g.id + '|t') || ''}" alt="Vorschau">` : `<img id="pg-prev" alt="Vorschau" hidden>
+      <div class="pg-src" id="pg-src">
+        <label class="pg-srcbtn" for="pg-cam"><span>📷</span>Kamera</label>
+        <label class="pg-srcbtn" for="pg-gal"><span>🖼️</span>Galerie</label>
+      </div>
+      <button type="button" class="pg-change" id="pg-change" hidden>Anderes Bild</button>`}
+      <div class="pg-busy" id="pg-busy" hidden><span class="spinner"></span></div>
+    </div>
+    <input type="file" id="pg-cam" accept="image/*" capture="environment" hidden>
+    <input type="file" id="pg-gal" accept="image/*" hidden>
+    <label class="pg-text">
+      <textarea id="pg-cap" maxlength="200" rows="2" placeholder="Kurze Beschreibung (optional) – z. B. „Woche 6, +2 kg 💪“">${g ? esc(g.caption) : ''}</textarea>
+      <small class="num" id="pg-count">${g ? g.caption.length : 0}/200</small>
+    </label>
+    ${g ? '<button type="button" class="link danger-link" id="pg-del">Update löschen</button>' : ''}
+    <div class="actions two-eq">
+      <button class="btn" data-action="close-sheet">Abbrechen</button>
+      <button class="btn primary" id="pg-save" ${g ? '' : 'disabled'}>Speichern</button>
+    </div>`);
+  const dp = mountDatePicker(sheet, 'pg', { date: g ? g.day : todayKey(), has: k => (battle.progress || []).some(x => x.member === battle.member && x.day === k) });
+  const prev = sheet.querySelector('#pg-prev'), save = sheet.querySelector('#pg-save'), cap = sheet.querySelector('#pg-cap');
+  if (g && !prev.getAttribute('src')) pgImage(g.id).then(src => { if (src) prev.src = src; });
+  cap.addEventListener('input', () => { sheet.querySelector('#pg-count').textContent = `${cap.value.length}/200`; });
+  cap.addEventListener('focus', () => dp.toggle(false));
+  const onFile = async e => {
+    const f = e.target.files?.[0]; e.target.value = '';
+    if (!f) return;
+    const busy = sheet.querySelector('#pg-busy'); busy.hidden = false;
+    try {
+      const big = await shrinkPhoto(f, 1080, 300000, 0.8);
+      const small = await shrinkPhoto(f, 600, 70000, 0.72);
+      photo = { image: big.url, thumb: small.url, ratio: big.ratio };
+      prev.src = small.url; prev.hidden = false;
+      const pick = sheet.querySelector('#pg-pick');
+      pick.classList.add('has'); pick.style.aspectRatio = big.ratio;
+      sheet.querySelector('#pg-src').hidden = true; sheet.querySelector('#pg-change').hidden = false;
+      save.disabled = false; Sound.add();
+    } catch { toast('Bild konnte nicht geladen werden'); }
+    busy.hidden = true;
+  };
+  sheet.querySelector('#pg-cam').addEventListener('change', onFile);
+  sheet.querySelector('#pg-gal').addEventListener('change', onFile);
+  sheet.querySelector('#pg-change')?.addEventListener('click', () => sheet.querySelector('#pg-gal').click());
+  save.addEventListener('click', async () => {
+    const caption = cap.value.trim().slice(0, 200);
+    save.disabled = true; save.textContent = 'Wird gespeichert …';
+    try {
+      if (g) {
+        await rpc('battle_progress_update', { ...authArgs(), p_id: g.id, p_day: dp.date, p_caption: caption });
+        Object.assign(g, { day: dp.date, caption });
+      } else {
+        if (!photo) return;
+        const id = await rpc('battle_progress_add', { ...authArgs(), p_day: dp.date, p_caption: caption, p_ratio: photo.ratio, p_image: photo.image, p_thumb: photo.thumb });
+        pgMem.set(id + '|t', photo.thumb); pgMem.set(id + '|f', photo.image); imgCache.set(id + '|t', photo.thumb);
+        (battle.progress ||= []).push({ id, member: battle.member, day: dp.date, caption, ratio: photo.ratio, created_at: new Date().toISOString() });
+        state.pgFilter = '';
+      }
+      saveBattle(); closeSheet(); render(); flashSuccess(g ? 'Aktualisiert' : 'Gepostet');
+    } catch (err) {
+      save.disabled = false; save.textContent = 'Speichern';
+      toast(/function|schema cache|404/i.test(err.message) ? 'Progress ist in Supabase noch nicht eingerichtet' : /too many/.test(err.message) ? 'Maximal 300 Updates' : 'Speichern fehlgeschlagen – bitte nochmal');
+    }
+  });
+  sheet.querySelector('#pg-del')?.addEventListener('click', () => {
+    askConfirm('Update löschen?', 'Das Bild wird für alle im Battle entfernt. Das kann nicht rückgängig gemacht werden.', 'Löschen').then(async ok => {
+      if (!ok) return;
+      try {
+        await rpc('battle_progress_delete', { ...authArgs(), p_id: g.id });
+        battle.progress = battle.progress.filter(x => x.id !== g.id);
+        imgCache.del(g.id + '|t'); pgMem.delete(g.id + '|t'); pgMem.delete(g.id + '|f');
+        saveBattle(); render(); Sound.del(); toast('Update gelöscht');
+      } catch { toast('Löschen fehlgeschlagen'); }
+    });
+  });
+}
+
+// Vollbild: Pinch-/Doppeltipp-Zoom nur hier, nach unten wischen oder X schließt
+function openPhotoFull(id) {
+  const g = (battle.progress || []).find(x => x.id === id); if (!g) return;
+  const p = battleData().find(x => x.id === g.member) || { name: '?' };
+  const el = document.createElement('div');
+  el.className = 'pg-full';
+  el.innerHTML = `<div class="pgf-top"><div class="pgf-who">${avatar(p, 'sm')}<div><b>${esc(p.name)}</b><small>${longDate(g.day)}</small></div></div>
+      <button class="pgf-x" aria-label="Schließen">${ICON.close}</button></div>
+    <div class="pgf-stage"><img src="${pgMem.get(id + '|t') || ''}" alt="" draggable="false"></div>
+    ${g.caption ? `<p class="pgf-cap">${esc(g.caption)}</p>` : ''}`;
+  document.body.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('show'));
+  const img = el.querySelector('img'), stage = el.querySelector('.pgf-stage');
+  pgImage(id, true).then(src => { if (src && img.isConnected) img.src = src; }).catch(() => {});
+  let s = 1, tx = 0, ty = 0, drag = 0;
+  const pts = new Map(); let start = null, lastTap = 0;
+  const apply = (anim) => {
+    img.style.transition = anim ? 'transform .25s var(--ease)' : 'none';
+    img.style.transform = `translate3d(${tx}px, ${ty + drag}px, 0) scale(${s})`;
+    el.style.setProperty('--bgA', String(1 - Math.min(0.7, Math.abs(drag) / 400)));
+  };
+  const clampPan = () => {
+    const r = stage.getBoundingClientRect(), mx = (r.width * (s - 1)) / 2, my = (r.height * (s - 1)) / 2;
+    tx = clamp(tx, -mx, mx); ty = clamp(ty, -my, my);
+  };
+  const close = () => {
+    el.classList.remove('show'); el.classList.add('hide');
+    setTimeout(() => el.remove(), 260);
+    document.removeEventListener('keydown', onKey);
+  };
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', onKey);
+  el.querySelector('.pgf-x').addEventListener('click', close);
+  stage.addEventListener('pointerdown', e => {
+    stage.setPointerCapture(e.pointerId);
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 1) {
+      const now = Date.now();
+      if (now - lastTap < 300) {  // Doppeltipp: 2,5× rein / wieder raus
+        if (s > 1) { s = 1; tx = ty = 0; } else { s = 2.5; const r = stage.getBoundingClientRect(); tx = (r.width / 2 - (e.clientX - r.left)) * 1.5; ty = (r.height / 2 - (e.clientY - r.top)) * 1.5; clampPan(); }
+        apply(true); lastTap = 0; start = null; return;
+      }
+      lastTap = now;
+    }
+    const [a, b] = [...pts.values()];
+    start = { s, tx, ty, x: e.clientX, y: e.clientY, d: b ? Math.hypot(a.x - b.x, a.y - b.y) : 0, cx: b ? (a.x + b.x) / 2 : 0, cy: b ? (a.y + b.y) / 2 : 0 };
+  });
+  stage.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId) || !start) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const [a, b] = [...pts.values()];
+    if (b && start.d) {
+      s = clamp(start.s * Math.hypot(a.x - b.x, a.y - b.y) / start.d, 1, 5);
+      tx = start.tx + ((a.x + b.x) / 2 - start.cx); ty = start.ty + ((a.y + b.y) / 2 - start.cy); clampPan();
+    } else if (s > 1) { tx = start.tx + e.clientX - start.x; ty = start.ty + e.clientY - start.y; clampPan(); }
+    else drag = Math.max(0, e.clientY - start.y);   // nach unten ziehen = schließen
+    apply(false);
+  });
+  const end = e => {
+    pts.delete(e.pointerId);
+    if (pts.size) { const [a] = [...pts.values()]; start = { s, tx, ty, x: a.x, y: a.y, d: 0 }; return; }
+    if (drag > 110) { close(); return; }
+    if (s <= 1.02) { s = 1; tx = ty = 0; }
+    drag = 0; apply(true); start = null;
+  };
+  stage.addEventListener('pointerup', end); stage.addEventListener('pointercancel', end);
+}
+
+// Vorher / Nachher: zwei eigene Bilder nebeneinander, Gewicht dazu (falls eingetragen)
+function openProgressCompare() {
+  const mine = pgSorted().filter(g => g.member === battle.member).reverse();   // alt → neu
+  if (mine.length < 2) return;
+  let sel = [mine[0].id, mine[mine.length - 1].id], slot = 0;
+  const el = document.createElement('div');
+  el.className = 'pg-full pg-compare';
+  document.body.appendChild(el);
+  const kgAt = day => { const v = wValueAt(sortedWeights(), day); return v != null && sortedWeights().some(([k]) => k <= day) ? v : null; };
+  const draw = () => {
+    const [a, b] = sel.map(id => mine.find(g => g.id === id));
+    const ka = kgAt(a.day), kb = kgAt(b.day);
+    const days = daysBetween(a.day, b.day);
+    el.innerHTML = `<div class="pgf-top"><div class="pgf-who"><div><b>Vorher / Nachher</b><small>${days > 0 ? days + ' Tage dazwischen' : 'gleicher Tag'}${ka != null && kb != null ? ` · ${signed(kb - ka)} kg` : ''}</small></div></div>
+        <button class="pgf-x" aria-label="Schließen">${ICON.close}</button></div>
+      <div class="pgc-pair">${[a, b].map((g, i) => `<button class="pgc-side ${slot === i ? 'active' : ''}" data-slot="${i}">
+          <span class="pgc-tag">${i ? 'Nachher' : 'Vorher'}</span>
+          <img src="${pgMem.get(g.id + '|f') || pgMem.get(g.id + '|t') || ''}" data-full="${g.id}" alt="">
+          <small>${longDate(g.day)}${(i ? kb : ka) != null ? ' · ' + fmtKg(i ? kb : ka) + ' kg' : ''}</small></button>`).join('')}</div>
+      <p class="pgc-hint">Tippe auf „${slot ? 'Nachher' : 'Vorher'}“ und wähle unten ein Bild</p>
+      <div class="pgc-strip">${mine.map(g => `<button class="pgc-thumb ${sel.includes(g.id) ? 'on' : ''}" data-pick="${g.id}"><img src="${pgMem.get(g.id + '|t') || ''}" data-cmp="${g.id}" alt=""><small>${shortDate(g.day)}</small></button>`).join('')}</div>`;
+    el.querySelectorAll('img[data-full]').forEach(img => pgImage(img.dataset.full, true).then(src => { if (src && img.isConnected) img.src = src; }).catch(() => {}));
+    el.querySelectorAll('img[data-cmp]:not([src^="data"])').forEach(img => pgImage(img.dataset.cmp).then(src => { if (src && img.isConnected) img.src = src; }));
+  };
+  draw();
+  requestAnimationFrame(() => el.classList.add('show'));
+  el.addEventListener('click', e => {
+    if (e.target.closest('.pgf-x')) { el.classList.remove('show'); el.classList.add('hide'); setTimeout(() => el.remove(), 260); return; }
+    const sd = e.target.closest('[data-slot]'); if (sd) { slot = +sd.dataset.slot; Sound.tap(); draw(); return; }
+    const pk = e.target.closest('[data-pick]');
+    if (pk) { sel[slot] = pk.dataset.pick; if (mine.findIndex(g => g.id === sel[0]) > mine.findIndex(g => g.id === sel[1])) sel.reverse(); slot = slot ? 0 : 1; Sound.step(); draw(); }
+  });
 }
 
 /* ---------- Stories (Essensbilder, 24 Stunden sichtbar) ---------- */
@@ -1760,7 +2082,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 /* ---------- Mitglieder & Admin ---------- */
 function leaveKicked() {
-  battle.team = ''; battle.rows = []; battle.chat = []; battle.stories = []; battle.admin = ''; battle.chatSince = ''; battle.wrows = []; battle.wShared = false;
+  battle.team = ''; battle.rows = []; battle.chat = []; battle.stories = []; battle.admin = ''; battle.chatSince = ''; battle.wrows = []; battle.wShared = false; battle.progress = [];
   saveBattle(); pending = new Set(); savePending();
   render();
   toast('Du wurdest vom Admin aus dem Battle entfernt.');
@@ -1796,6 +2118,7 @@ async function openMembersSheet() {
         await rpc('battle_admin_kick', { ...authArgs(), p_target: p.id });
         battle.rows = battle.rows.filter(r => r.member !== p.id); battle.stories = (battle.stories || []).filter(s => s.member !== p.id);
         battle.wrows = (battle.wrows || []).filter(r => r.member !== p.id);
+        battle.progress = (battle.progress || []).filter(r => r.member !== p.id);
         saveBattle(); render(); flashSuccess(`${p.name} entfernt`); openMembersSheet();
       } catch { toast('Entfernen fehlgeschlagen'); openMembersSheet(); }
     });
@@ -2693,6 +3016,18 @@ document.addEventListener('click', e => {
     case 'profile-edit': openProfileSheet(); break;
     case 'story-open': openStoryViewer(el.dataset.member); break;
     case 'story-add': $('#story-file')?.click(); break;
+    case 'b-tab': {
+      const to = el.dataset.tab === 'progress' ? 'progress' : 'rank';
+      if ((state.bTab === 'progress' ? 'progress' : 'rank') === to) break;
+      state.bPaneAnim = to === 'progress' ? 1 : -1; state.bTab = to; Sound.tap(); render(); $('#view').scrollTop = 0;
+      if (to === 'progress') pullProgress().then(ch => { if (ch && state.view === 'battle' && state.bTab === 'progress') { saveBattle(); render(); } });
+      break;
+    }
+    case 'pg-filter': state.pgFilter = el.dataset.id; Sound.tap(); render(); break;
+    case 'pg-add': openProgressSheet(); break;
+    case 'pg-edit': openProgressSheet(el.dataset.id); break;
+    case 'pg-open': openPhotoFull(el.dataset.id); break;
+    case 'pg-compare': openProgressCompare(); break;
     case 'chat': openChat(); break;
     case 'badge': openBadgeCard(el.dataset.badge); break;
     case 'toggle-meal': {
@@ -2744,7 +3079,7 @@ document.addEventListener('click', e => {
     case 'battle-leave':
       askConfirm('Battle verlassen?', 'Mit dem Einladungscode kannst du später wieder beitreten.', 'Verlassen').then(ok => {
         if (!ok) return;
-        battle.team = ''; battle.rows = []; battle.wrows = []; battle.wShared = false; saveBattle(); pending = new Set(); savePending(); render();
+        battle.team = ''; battle.rows = []; battle.wrows = []; battle.wShared = false; battle.progress = []; saveBattle(); pending = new Set(); savePending(); render();
       });
       break;
   }
@@ -2777,7 +3112,7 @@ document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preven
 let lastTouchEnd = 0;
 document.addEventListener('touchend', e => {
   const now = Date.now();
-  if (now - lastTouchEnd < 350 && e.changedTouches.length === 1 && !e.target.closest('input, textarea, select, .w-chart')) {
+  if (now - lastTouchEnd < 350 && e.changedTouches.length === 1 && !e.target.closest('input, textarea, select, .w-chart, .pg-full')) {
     e.preventDefault();
     const target = e.target.closest('button, label, [data-action], a') || e.target;
     target.click();

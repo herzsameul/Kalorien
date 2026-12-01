@@ -307,6 +307,7 @@ begin
   delete from battle_chat where team = p_team and sender = p_target;
   delete from battle_member_keys where team = p_team and member = p_target;
   delete from battle_weights where team = p_team and member = p_target;
+  delete from battle_progress where team = p_team and member = p_target;
 end $$;
 
 revoke all on function public.battle_story_list2(text, text) from public;
@@ -371,3 +372,84 @@ revoke all on function public.battle_weight_push(text, text, text, jsonb, boolea
 revoke all on function public.battle_weight_pull(text, text, text) from public;
 grant execute on function public.battle_weight_push(text, text, text, jsonb, boolean) to anon;
 grant execute on function public.battle_weight_pull(text, text, text) to anon;
+
+-- ================= v3.13: Progress-Bilder im Battle =================
+-- Bilder liegen (wie bei den Stories) komprimiert als data-URL in der Datenbank:
+-- image = groß (max. ~1080 px), thumb = klein für die Timeline (~600 px).
+create table if not exists public.battle_progress (
+  id uuid primary key default gen_random_uuid(),
+  team text not null,
+  member text not null,
+  day date not null,
+  caption text not null default '',
+  ratio real not null default 0.75,
+  image text not null,
+  thumb text not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists battle_progress_team_idx on public.battle_progress (team, day desc);
+alter table public.battle_progress enable row level security;
+revoke all on public.battle_progress from anon, authenticated;
+
+create or replace function public.battle_progress_add(p_team text, p_member text, p_key text, p_day date, p_caption text, p_ratio real, p_image text, p_thumb text)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare new_id uuid;
+begin
+  perform battle_auth(p_team, p_member, p_key);
+  if length(p_image) > 450000 or p_image !~ '^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$' then raise exception 'invalid image'; end if;
+  if length(p_thumb) > 120000 or p_thumb !~ '^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$' then raise exception 'invalid image'; end if;
+  if p_day > current_date + 1 or p_day < date '2000-01-01' then raise exception 'invalid day'; end if;
+  if (select count(*) from battle_progress where team = p_team and member = p_member) >= 300 then raise exception 'too many'; end if;
+  insert into battle_progress (team, member, day, caption, ratio, image, thumb)
+  values (p_team, p_member, p_day, left(coalesce(p_caption, ''), 200), least(greatest(coalesce(p_ratio, 0.75), 0.2), 5), p_image, p_thumb)
+  returning id into new_id;
+  return new_id;
+end $$;
+
+-- Liste ohne Bilder (klein); Bilder werden einzeln nachgeladen
+create or replace function public.battle_progress_list(p_team text, p_member text, p_key text)
+returns table (id uuid, member text, day date, caption text, ratio real, created_at timestamptz, updated_at timestamptz)
+language plpgsql security definer set search_path = public as $$
+begin
+  perform battle_auth(p_team, p_member, p_key);
+  return query select g.id, g.member, g.day, g.caption, g.ratio, g.created_at, g.updated_at
+    from battle_progress g where g.team = p_team order by g.day desc, g.created_at desc;
+end $$;
+
+create or replace function public.battle_progress_image(p_team text, p_member text, p_key text, p_id uuid, p_full boolean)
+returns text language plpgsql security definer set search_path = public as $$
+begin
+  perform battle_auth(p_team, p_member, p_key);
+  return (select case when p_full then g.image else g.thumb end from battle_progress g where g.team = p_team and g.id = p_id);
+end $$;
+
+-- Nur eigene Einträge: Text/Datum ändern oder löschen
+create or replace function public.battle_progress_update(p_team text, p_member text, p_key text, p_id uuid, p_day date, p_caption text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  perform battle_auth(p_team, p_member, p_key);
+  if p_day > current_date + 1 or p_day < date '2000-01-01' then raise exception 'invalid day'; end if;
+  update battle_progress set day = p_day, caption = left(coalesce(p_caption, ''), 200), updated_at = now()
+   where team = p_team and member = p_member and id = p_id;
+  if not found then raise exception 'not yours'; end if;
+end $$;
+
+create or replace function public.battle_progress_delete(p_team text, p_member text, p_key text, p_id uuid)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  perform battle_auth(p_team, p_member, p_key);
+  delete from battle_progress where team = p_team and member = p_member and id = p_id;
+  if not found then raise exception 'not yours'; end if;
+end $$;
+
+revoke all on function public.battle_progress_add(text, text, text, date, text, real, text, text) from public;
+revoke all on function public.battle_progress_list(text, text, text) from public;
+revoke all on function public.battle_progress_image(text, text, text, uuid, boolean) from public;
+revoke all on function public.battle_progress_update(text, text, text, uuid, date, text) from public;
+revoke all on function public.battle_progress_delete(text, text, text, uuid) from public;
+grant execute on function public.battle_progress_add(text, text, text, date, text, real, text, text) to anon;
+grant execute on function public.battle_progress_list(text, text, text) to anon;
+grant execute on function public.battle_progress_image(text, text, text, uuid, boolean) to anon;
+grant execute on function public.battle_progress_update(text, text, text, uuid, date, text) to anon;
+grant execute on function public.battle_progress_delete(text, text, text, uuid) to anon;
