@@ -1,5 +1,5 @@
 // Service Worker: App-Shell offline verfügbar machen, Produktbilder zwischenspeichern.
-const VERSION = 'v3.14.1';
+const VERSION = 'v3.15.0';
 const SHELL = `kalorien-shell-${VERSION}`;
 const IMAGES = 'kalorien-images';
 const ASSETS = [

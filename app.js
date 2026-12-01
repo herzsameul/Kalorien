@@ -3,7 +3,7 @@ import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { parseMeal } from './voice.js';
 
 /* ================= Grundlagen ================= */
-const APP_VERSION = '3.14.1';
+const APP_VERSION = '3.15.0';
 const MEALS = [
   { id: 'breakfast', label: 'Frühstück', short: 'Frühstück' },
   { id: 'lunch', label: 'Mittagessen', short: 'Mittag' },
@@ -53,9 +53,19 @@ function defaultMeal() {
 }
 
 /* ================= Speicher ================= */
+// Diese Schlüssel werden im Konto gesichert (dazu der Battle-Zugang aus kt_battle)
+const ACCT_KEYS = ['kt_settings', 'kt_log', 'kt_products', 'kt_recent', 'kt_weight', 'kt_badge_dates', 'kt_badges_seen', 'kt_rank', 'kt_won_seen', 'kt_wview'];
+let acct = (() => { try { return JSON.parse(localStorage.getItem('kt_account')) || {}; } catch { return {}; } })();
+const acctRt = { timer: null, busy: false, rev: 0 };   // Laufzeit-Zustand der Konto-Synchronisierung
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { toast('Speichern fehlgeschlagen'); } },
+  set(k, v) {
+    try {
+      const s = JSON.stringify(v), old = localStorage.getItem(k);
+      localStorage.setItem(k, s);
+      if (s !== old && acct.token && (k === 'kt_battle' || ACCT_KEYS.includes(k))) acctTouch(k, v);
+    } catch { toast('Speichern fehlgeschlagen'); }
+  },
 };
 let settings = { ...DEFAULT_SETTINGS, ...store.get('kt_settings', {}) };
 let log = store.get('kt_log', {});
@@ -2162,6 +2172,10 @@ let installPrompt = null;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; });
 
 const PI = {
+  cloud: '<svg viewBox="0 0 24 24"><path d="M7 18.5a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 9.5a4.5 4.5 0 0 1-.5 9z"/><path d="M9.5 13.5l2 2 3.5-3.5"/></svg>',
+  clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  key: '<svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/></svg>',
+  refresh: '<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg>',
   target: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".5"/></svg>',
   user: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
   box: '<svg viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8"/></svg>',
@@ -2191,6 +2205,11 @@ function viewProfile() {
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   return `
   <header class="page-head"><h1>Profil</h1></header>
+  ${acct.token ? '' : `<section class="card acct-card">
+    <div class="acct-head"><span class="pi" style="--pi:#30d158">${PI.cloud}</span><div class="grow"><b>Sichere deine Daten</b>
+      <small>Mit einem Konto bleiben Tagebuch, Gewicht und Erfolge erhalten – auch wenn die App gelöscht wird oder du ein neues Handy hast. Keine E-Mail nötig.</small></div></div>
+    <div class="actions two-eq"><button class="btn" data-action="acct-login">Anmelden</button><button class="btn white" data-action="acct-register">Konto erstellen</button></div>
+  </section>`}
   <button class="card profile-card" data-action="profile-edit">
     ${avatar({ name: settings.name || 'Ich', id: battle.member, me: true }, 'xl')}
     <div class="grow"><b>${esc(settings.name || 'Dein Name')}</b>${(() => { const pl = battleData(); const r = rankOf(badgesFor(pl.find(x => x.me), pl).filter(b => b.done).length); return `<span class="rank-pill" style="--rk:${r.color}">${r.icon} ${r.name}</span>`; })()}<small class="num">Ziel ${fmt(settings.goal)} kcal · E ${fmt(settings.protein)} · K ${fmt(settings.carbs)} · F ${fmt(settings.fat)}</small>
@@ -2199,6 +2218,10 @@ function viewProfile() {
   </button>
   ${(() => { const pl = battle.team ? battleData() : [{ id: battle.member, name: settings.name, me: true, days: battleData().find(x => x.me).days }]; const me = pl.find(x => x.me); const n = badgesFor(me, pl).filter(b => b.done).length;
     return `<div class="plist-title">Erfolge · ${n} / ${BADGES.length}</div><section class="card">${rankCard(n)}${badgesGrid(me, pl)}</section>`; })()}
+  ${acct.token ? `<div class="plist-title">Konto</div>
+  <section class="card plist">
+    ${prow('cloud', '#30d158', '@' + esc(acct.user), `<span id="acct-status">${acctStatus()}</span>`, 'account')}
+  </section>` : ''}
   <div class="plist-title">Ziele</div>
   <section class="card plist">
     ${prow('target', 'var(--orange)', 'Kalorien & Makros', fmt(settings.goal) + ' kcal', 'goals')}
@@ -2226,7 +2249,7 @@ function viewProfile() {
     ${prow('trash', '#ff453a', '<span style="color:var(--danger)">Alle Daten löschen</span>', null, 'reset')}
   </section>
   <input type="file" id="import-file" accept="application/json,.json" hidden>
-  <p class="about">Deine Einträge und dein Gewicht bleiben auf diesem Gerät. Fürs Battle werden nur Tagessummen (und, wenn eingeschaltet, dein Gewicht) geteilt.<br>
+  <p class="about">${acct.token ? `Deine Daten werden in deinem Konto (@${esc(acct.user)}) gesichert.` : 'Deine Einträge und dein Gewicht bleiben nur auf diesem Gerät – erstelle ein Konto, damit nichts verloren geht.'} Fürs Battle werden nur Tagessummen (und, wenn eingeschaltet, dein Gewicht) geteilt.<br>
   Produktdaten: <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> · Version ${APP_VERSION}</p>`;
 }
 
@@ -3085,9 +3108,17 @@ document.addEventListener('click', e => {
       break;
     }
     case 'export': exportData(); break;
+    case 'acct-register': openAuthSheet('register'); break;
+    case 'acct-login': openAuthSheet('login'); break;
+    case 'account': openAccountSheet(); break;
+    case 'acct-sync': acctSyncNow(); break;
+    case 'acct-pass': openAcctPassSheet('pass'); break;
+    case 'acct-delete': openAcctPassSheet('delete'); break;
+    case 'acct-logout': closeSheet(); setTimeout(acctLogout, 320); break;
     case 'reset':
-      askConfirm('Alle Daten löschen?', 'Tagebuch, Gewicht, Produkte und Einstellungen auf diesem Gerät werden gelöscht.', 'Alles löschen').then(ok => {
+      askConfirm('Alle Daten löschen?', 'Tagebuch, Gewicht, Produkte und Einstellungen auf diesem Gerät werden gelöscht.' + (acct.token ? ' Du wirst abgemeldet, dein Konto bleibt erhalten.' : ''), 'Alles löschen').then(ok => {
         if (!ok) return;
+        if (acct.token) { rpc('account_logout', { p_user: acct.user, p_token: acct.token }).catch(() => {}); clearTimeout(acctRt.timer); acct = {}; saveAcct(); }
         ['kt_settings', 'kt_log', 'kt_products', 'kt_recent', 'kt_pending', 'kt_weight'].forEach(k => { try { localStorage.removeItem(k); } catch {} });
         settings = { ...DEFAULT_SETTINGS }; log = {}; products = {}; recent = []; pending = new Set(); weights = {};
         render(); toast('Alle Daten gelöscht');
@@ -3172,8 +3203,11 @@ document.addEventListener('visibilitychange', () => {
   const t = todayKey();
   if (t !== lastToday) { if (state.date === lastToday) state.date = t; lastToday = t; render(); }
   if (state.view === 'battle') pullBattle(); else pushBattle();
+  acctPull();
 });
-window.addEventListener('online', () => pushBattle());
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') acctPush(); });
+window.addEventListener('online', () => { pushBattle(); acctPush(); refreshAcctRow(); });
+window.addEventListener('offline', refreshAcctRow);
 
 /* ---------- iPhone-Homescreen: schwarzer Balken unten ---------- */
 // iOS meldet Homescreen-Apps (mit durchsichtiger Statusleiste) teils eine um die Statusleiste zu kleine Höhe.
@@ -3215,6 +3249,237 @@ async function importData(file) {
   } catch { toast('Ungültige Backup-Datei'); }
 }
 
+/* ================= Konto (Benutzername + Passwort, Supabase) ================= */
+// Alle App-Daten werden im Konto gesichert. Geht die App verloren, holt die Anmeldung alles zurück.
+const saveAcct = () => { try { localStorage.setItem('kt_account', JSON.stringify(acct)); } catch {} };
+const battleSig = b => JSON.stringify([b?.team || '', b?.member || '', b?.key || '', b?.admin || '', !!b?.wShared]);
+const ACCT_ERR = [
+  [/username taken/i, 'Dieser Benutzername ist schon vergeben'],
+  [/invalid username/i, 'Benutzername: 3–20 Zeichen, nur Buchstaben, Zahlen, Punkt, _ und -'],
+  [/invalid password/i, 'Passwort: mindestens 6 Zeichen'],
+  [/wrong login/i, 'Benutzername oder Passwort falsch'],
+  [/too many/i, 'Zu viele Versuche – bitte 15 Minuten warten'],
+  [/could not find the function|PGRST202|schema cache/i, 'Konten sind noch nicht eingerichtet (Supabase: supabase-konto.sql ausführen)'],
+  [/invalid data/i, 'Deine Daten sind zu groß zum Sichern'],
+  [/failed to fetch|network|load failed|timeout|abort/i, 'Keine Verbindung – bitte später nochmal'],
+];
+const acctErr = e => (ACCT_ERR.find(([re]) => re.test(e?.message || '')) || [0, 'Das hat nicht geklappt'])[1];
+
+// Wird von store.set aufgerufen, wenn sich gesicherte Daten ändern
+function acctTouch(k, v) {
+  if (k === 'kt_battle') { if (battleSig(v) === acct.bsig) return; }
+  acctRt.rev++;
+  if (!acct.dirty) { acct.dirty = true; saveAcct(); }
+  clearTimeout(acctRt.timer);
+  acctRt.timer = setTimeout(acctPush, 2500);
+}
+function acctData() {
+  const d = { v: 1, saved: new Date().toISOString() };
+  for (const k of ACCT_KEYS) { try { const s = localStorage.getItem(k); if (s != null) d[k] = JSON.parse(s); } catch {} }
+  d.battle = { team: battle.team || '', member: battle.member, key: battle.key, admin: battle.admin || '', wShared: !!battle.wShared };
+  return d;
+}
+// Zwei Datenstände zusammenführen, ohne etwas zu verlieren (b = Server, a = dieses Gerät)
+function acctMerge(b, a) {
+  const m = { ...a, ...b };
+  const lb = b.kt_log || {}, la = a.kt_log || {}, log2 = {};
+  for (const day of new Set([...Object.keys(lb), ...Object.keys(la)])) {
+    const ids = new Set((lb[day] || []).map(e => e.id));
+    log2[day] = [...(lb[day] || []), ...(la[day] || []).filter(e => !ids.has(e.id))];
+  }
+  m.kt_log = log2;
+  m.kt_weight = { ...(b.kt_weight || {}), ...(a.kt_weight || {}) };
+  m.kt_products = { ...(b.kt_products || {}), ...(a.kt_products || {}) };
+  m.kt_recent = [...new Set([...(a.kt_recent || []), ...(b.kt_recent || [])])].slice(0, 40);
+  m.kt_badge_dates = { ...(a.kt_badge_dates || {}), ...(b.kt_badge_dates || {}) };
+  m.kt_badges_seen = [...new Set([...(a.kt_badges_seen || []), ...(b.kt_badges_seen || [])])];
+  m.kt_settings = { ...(a.kt_settings || {}), ...(b.kt_settings || {}) };
+  m.battle = b.battle?.member ? b.battle : a.battle;
+  return m;
+}
+const hasLocalData = () => Object.keys(log).length > 0 || Object.keys(weights).length > 0;
+
+// Daten aufs Gerät schreiben und die App neu starten (einfachster sicherer Weg, alles neu zu laden)
+function acctApply(d, { base, dirty = false } = {}) {
+  for (const k of ACCT_KEYS) { try { if (d[k] != null) localStorage.setItem(k, JSON.stringify(d[k])); else localStorage.removeItem(k); } catch {} }
+  if (d.battle?.member) {
+    const same = d.battle.member === battle.member && d.battle.team === battle.team;
+    const nb = same ? { ...battle, ...d.battle } : { rows: [], synced: 0, error: '', ...d.battle };
+    try { localStorage.setItem('kt_battle', JSON.stringify(nb)); } catch {}
+    // Tage der letzten 30 Tage ans Battle schicken (falls neue dazugekommen sind)
+    const days = Object.keys(d.kt_log || {}).filter(k => k >= shiftKey(todayKey(), -30));
+    try { localStorage.setItem('kt_pending', JSON.stringify(days)); } catch {}
+    if (!same) { try { localStorage.removeItem('kt_wpending'); } catch {} }
+  }
+  acct.base = base; acct.dirty = dirty; acct.bsig = battleSig(d.battle); acct.last = Date.now();
+  saveAcct();
+  location.reload();
+}
+
+async function acctPush() {
+  clearTimeout(acctRt.timer);
+  if (!acct.token || !acct.dirty || acctRt.busy || !navigator.onLine || !BATTLE_ON) return;
+  acctRt.busy = true;
+  const rev = acctRt.rev, data = acctData();
+  try {
+    acct.base = await rpc('account_save', { p_user: acct.user, p_token: acct.token, p_data: data, p_base: acct.base || null });
+    acct.bsig = battleSig(data.battle); acct.last = Date.now(); acct.error = '';
+    if (rev === acctRt.rev) acct.dirty = false;
+    saveAcct();
+    if (acct.dirty) acctRt.timer = setTimeout(acctPush, 2500);
+  } catch (e) {
+    if (/conflict/i.test(e.message)) { acctRt.busy = false; await acctPull(true); return; }
+    if (/not logged in/i.test(e.message)) { acctSignedOut(); return; }
+    acct.error = acctErr(e); saveAcct();
+  } finally { acctRt.busy = false; refreshAcctRow(); }
+}
+// Prüfen, ob ein anderes Gerät etwas Neueres gespeichert hat
+async function acctPull(force = false) {
+  if (!acct.token || acctRt.busy || !navigator.onLine || !BATTLE_ON) return;
+  acctRt.busy = true;
+  let upToDate = false;
+  try {
+    if (!force) {
+      const stamp = await rpc('account_stamp', { p_user: acct.user, p_token: acct.token });
+      if (!stamp || (acct.base && new Date(stamp) - new Date(acct.base) <= 1)) { upToDate = true; return; }
+    }
+    const r = await rpc('account_load', { p_user: acct.user, p_token: acct.token });
+    if (!r) return;
+    if (acct.dirty) acctApply(acctMerge(r.data || {}, acctData()), { base: r.updated_at, dirty: true });
+    else acctApply(r.data || {}, { base: r.updated_at });
+  } catch (e) {
+    if (/not logged in/i.test(e.message)) acctSignedOut();
+  } finally {
+    acctRt.busy = false;
+    if (upToDate && acct.dirty) acctPush();
+  }
+}
+function acctSignedOut() {
+  acct = {}; saveAcct(); render();
+  toast('Bitte melde dich erneut an', 'Anmelden', () => openAuthSheet('login'));
+}
+function acctStatus() {
+  if (!navigator.onLine) return 'Offline';
+  if (acct.error) return 'Fehler';
+  if (acct.dirty) return 'Speichert …';
+  return 'Gesichert ✓';
+}
+function refreshAcctRow() { const el = $('#acct-status'); if (el) el.textContent = acctStatus(); }
+
+function openAuthSheet(mode = 'register') {
+  const reg = mode === 'register';
+  const sheet = openSheet(`
+    <div class="sheet-top"><div class="grow"><h2>${reg ? 'Konto erstellen' : 'Anmelden'}</h2>
+      <small>${reg ? 'Ohne E-Mail – nur Benutzername und Passwort' : 'Mit deinem Benutzernamen und Passwort'}</small></div>
+      <button class="icon-btn" data-action="close-sheet" aria-label="Schließen">${ICON.close}</button></div>
+    <form class="form" id="auth-form" novalidate autocomplete="on">
+      <label class="full">Benutzername<input name="user" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="20" placeholder="z. B. samuel"></label>
+      <label class="full">Passwort<input name="pass" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" maxlength="72" placeholder="${reg ? 'mindestens 6 Zeichen' : ''}"></label>
+      ${reg ? '<label class="full">Passwort wiederholen<input name="pass2" type="password" autocomplete="new-password" maxlength="72"></label>' : ''}
+      <p class="full auth-err" id="auth-err" hidden></p>
+      ${reg ? `<p class="full auth-note">${hasLocalData() ? 'Deine bisherigen Einträge werden direkt ins Konto übernommen.' : ''} Merk dir dein Passwort gut – ohne E-Mail kann es nicht zurückgesetzt werden.</p>`
+    : `<p class="full auth-note">${hasLocalData() ? 'Einträge auf diesem Gerät werden mit deinem Konto zusammengeführt – es geht nichts verloren.' : 'Danach sind alle deine gesicherten Daten wieder da.'}</p>`}
+      <div class="full actions"><button class="btn white" type="submit" style="width:100%">${reg ? 'Konto erstellen' : 'Anmelden'}</button></div>
+      <div class="full" style="text-align:center"><button type="button" class="link" id="auth-switch">${reg ? 'Du hast schon ein Konto? Anmelden' : 'Noch kein Konto? Jetzt erstellen'}</button></div>
+    </form>`);
+  const form = sheet.querySelector('#auth-form'), errEl = sheet.querySelector('#auth-err'), btn = form.querySelector('[type=submit]');
+  const showErr = t => { errEl.textContent = t; errEl.hidden = !t; };
+  sheet.querySelector('#auth-switch').addEventListener('click', () => openAuthSheet(reg ? 'login' : 'register'));
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const user = form.elements.user.value.trim(), pass = form.elements.pass.value;
+    if (!/^[A-Za-z0-9._-]{3,20}$/.test(user)) return showErr(ACCT_ERR[1][1]);
+    if (pass.length < 6) return showErr(ACCT_ERR[2][1]);
+    if (reg && pass !== form.elements.pass2.value) return showErr('Die Passwörter stimmen nicht überein');
+    if (!BATTLE_ON) return showErr('Supabase ist nicht eingerichtet (config.js)');
+    showErr(''); btn.disabled = true; btn.textContent = reg ? 'Wird erstellt …' : 'Anmelden …';
+    try {
+      if (reg) {
+        const data = acctData();
+        const r = await rpc('account_register', { p_user: user, p_pass: pass, p_data: data });
+        acct = { user: r.user, token: r.token, base: r.updated_at, dirty: false, bsig: battleSig(data.battle), last: Date.now() };
+        saveAcct(); closeSheet(); render(); flashSuccess('Konto erstellt');
+      } else {
+        const r = await rpc('account_login', { p_user: user, p_pass: pass });
+        if (r?.error) throw new Error(r.error);
+        acct = { user: r.user, token: r.token };
+        const server = r.data || {};
+        // Daten auf diesem Gerät nicht wegwerfen, sondern mit dem Konto zusammenführen
+        if (hasLocalData()) acctApply(acctMerge(server, acctData()), { base: r.updated_at, dirty: true });
+        else acctApply(server, { base: r.updated_at });
+      }
+    } catch (err) {
+      showErr(acctErr(err)); btn.disabled = false; btn.textContent = reg ? 'Konto erstellen' : 'Anmelden';
+    }
+  });
+  setTimeout(() => form.elements.user.focus(), 350);
+}
+
+function openAccountSheet() {
+  const last = acct.last ? new Date(acct.last).toLocaleString('de-DE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '–';
+  const sheet = openSheet(`
+    <div class="sheet-top"><div class="grow"><h2>Dein Konto</h2><small>@${esc(acct.user)}</small></div>
+      <button class="icon-btn" data-action="close-sheet" aria-label="Schließen">${ICON.close}</button></div>
+    <section class="card plist acct-plist">
+      <div class="prow static"><span class="pi" style="--pi:#30d158">${PI.cloud}</span><span class="pl">Status</span><span class="pv" id="acct-status">${acctStatus()}</span></div>
+      <div class="prow static"><span class="pi" style="--pi:#64d2ff">${PI.clock}</span><span class="pl">Zuletzt gesichert</span><span class="pv num">${last}</span></div>
+      ${acct.error ? `<p class="auth-err">${esc(acct.error)}</p>` : ''}
+    </section>
+    <p class="auth-note">Tagebuch, Gewicht, Produkte, Ziele, Erfolge und dein Battle-Zugang werden automatisch gesichert. Auf einem neuen Handy einfach anmelden – dann ist alles wieder da.</p>
+    <section class="card plist">
+      ${prow('refresh', '#0a84ff', 'Jetzt synchronisieren', null, 'acct-sync')}
+      ${prow('key', '#ff9f0a', 'Passwort ändern', null, 'acct-pass')}
+      ${prow('leave', '#ff453a', 'Abmelden', null, 'acct-logout')}
+      ${prow('trash', '#ff453a', '<span style="color:var(--danger)">Konto löschen</span>', null, 'acct-delete')}
+    </section>`);
+  return sheet;
+}
+async function acctSyncNow() {
+  if (!navigator.onLine) return toast('Keine Verbindung');
+  acct.error = ''; saveAcct();
+  if (acct.dirty) { await acctPush(); toast(acct.error || 'Gesichert'); openAccountSheet(); }
+  else { await acctPull(); toast('Alles aktuell'); openAccountSheet(); }
+}
+// Passwort-Formular für „Passwort ändern“ und „Konto löschen“
+function openAcctPassSheet(kind) {
+  const del = kind === 'delete';
+  const sheet = openSheet(`
+    <div class="sheet-top"><div class="grow"><h2>${del ? 'Konto löschen' : 'Passwort ändern'}</h2>
+      <small>${del ? 'Das Konto und alle gesicherten Daten werden endgültig gelöscht. Auf diesem Gerät bleibt alles erhalten.' : 'Andere Geräte werden dabei abgemeldet'}</small></div>
+      <button class="icon-btn" data-action="close-sheet" aria-label="Schließen">${ICON.close}</button></div>
+    <form class="form" id="ap-form" novalidate>
+      <input name="user" autocomplete="username" value="${esc(acct.user)}" hidden>
+      <label class="full">${del ? 'Passwort zur Bestätigung' : 'Aktuelles Passwort'}<input name="old" type="password" autocomplete="current-password" maxlength="72"></label>
+      ${del ? '' : '<label class="full">Neues Passwort<input name="pass" type="password" autocomplete="new-password" maxlength="72" placeholder="mindestens 6 Zeichen"></label><label class="full">Neues Passwort wiederholen<input name="pass2" type="password" autocomplete="new-password" maxlength="72"></label>'}
+      <p class="full auth-err" id="ap-err" hidden></p>
+      <div class="full actions two-eq"><button type="button" class="btn" data-action="close-sheet">Abbrechen</button><button class="btn ${del ? 'danger' : 'white'}" type="submit">${del ? 'Löschen' : 'Speichern'}</button></div>
+    </form>`);
+  const form = sheet.querySelector('#ap-form'), errEl = sheet.querySelector('#ap-err');
+  const showErr = t => { errEl.textContent = t; errEl.hidden = !t; };
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const old = form.elements.old.value;
+    try {
+      if (del) {
+        await rpc('account_delete', { p_user: acct.user, p_token: acct.token, p_pass: old });
+        acct = {}; saveAcct(); closeSheet(); render(); toast('Konto gelöscht');
+      } else {
+        const p = form.elements.pass.value;
+        if (p.length < 6) return showErr(ACCT_ERR[2][1]);
+        if (p !== form.elements.pass2.value) return showErr('Die Passwörter stimmen nicht überein');
+        await rpc('account_change_password', { p_user: acct.user, p_token: acct.token, p_old: old, p_new: p });
+        closeSheet(); flashSuccess('Passwort geändert');
+      }
+    } catch (err) { showErr(/wrong login/i.test(err.message) ? 'Passwort falsch' : acctErr(err)); }
+  });
+}
+async function acctLogout() {
+  if (!(await askConfirm('Abmelden?', 'Deine Daten bleiben auf diesem Gerät, werden aber nicht mehr im Konto gesichert.', 'Abmelden'))) return;
+  if (acct.dirty) await acctPush();
+  try { await rpc('account_logout', { p_user: acct.user, p_token: acct.token }); } catch {}
+  acct = {}; saveAcct(); render(); toast('Abgemeldet');
+}
+
 /* ================= Start ================= */
 const joinMatch = location.hash.match(/join=([A-Za-z0-9_-]{16,64})/);
 if (joinMatch) {
@@ -3224,6 +3489,7 @@ if (joinMatch) {
 render();
 if (state.view === 'battle') pullBattle(); else pushBattle();
 setTimeout(() => { pullChat(); if (state.view !== 'battle') pullBattle(); }, 1500);
+acctPull();
 
 if (!NATIVE && 'serviceWorker' in navigator && location.protocol !== 'file:') {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {}));
