@@ -3,7 +3,7 @@ import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { parseMeal } from './voice.js';
 
 /* ================= Grundlagen ================= */
-const APP_VERSION = '3.10.0';
+const APP_VERSION = '3.11.0';
 const MEALS = [
   { id: 'breakfast', label: 'Frühstück', short: 'Frühstück' },
   { id: 'lunch', label: 'Mittagessen', short: 'Mittag' },
@@ -41,7 +41,7 @@ function dayLabel(k) {
   if (k === shiftKey(t, 1)) return 'Morgen';
   return keyToDate(k).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short' });
 }
-const shortDate = k => keyToDate(k).toLocaleDateString('de-DE', { day: 'numeric', month: 'short' });
+const shortDate = (k, year) => keyToDate(k).toLocaleDateString('de-DE', { day: 'numeric', month: 'short', ...(year ? { year: 'numeric' } : {}) });
 const weekday = k => keyToDate(k).toLocaleDateString('de-DE', { weekday: 'short' }).replace('.', '');
 
 function defaultMeal() {
@@ -130,7 +130,7 @@ const resolveFood = id => FOOD_BY_ID.get(id) || products[id] || null;
 function changedDay(k) { saveLog(); queueSync(k); }
 
 /* ================= Zustand & Rendering ================= */
-const state = { view: 'diary', date: todayKey(), addMeal: defaultMeal(), query: '', joinCode: '', wRange: 'week', wSel: null };
+const state = { view: 'diary', date: todayKey(), addMeal: defaultMeal(), query: '', joinCode: '', wSel: null };
 
 const TABS = ['diary', 'battle', 'weight', 'profile'];
 let lastView = null;
@@ -140,6 +140,7 @@ function render() {
   const v = $('#view');
   if (lastView === state.view) v.classList.remove('enter');
   const hadPodium = !!v.querySelector('.podium');
+  const wPrev = state.view === 'weight' && lastView === 'weight' ? captureWeightChart() : null;
   v.innerHTML = state.view === 'diary' ? viewDiary() : state.view === 'battle' ? viewBattle() : state.view === 'weight' ? viewWeight() : viewProfile();
   if (lastView === state.view) {
     // gleiche Seite neu zeichnen (z. B. neue Daten vom Server): ohne erneute Einblend-Animation
@@ -159,6 +160,7 @@ function render() {
   if (lastView === state.view && !hadPodium && v.querySelector('.podium')) {
     v.classList.add('pod-in'); setTimeout(() => v.classList.remove('pod-in'), 1000);
   }
+  if (wPrev) morphWeightChart(wPrev);
   v.querySelectorAll('[data-count]').forEach(countUp);
   updateBadges();
   // Ring und Balken animiert auf ihren Zielwert bringen
@@ -191,6 +193,7 @@ function moveTabIndicator() {
 function go(view, opts = {}) {
   state.view = view; Object.assign(state, opts); render(); $('#view').scrollTop = 0;
   if (view === 'battle') pullBattle();
+  if (view === 'weight') syncWeights().then(ch => { if (ch && state.view === 'weight') render(); });
 }
 
 const ICON = {
@@ -580,6 +583,7 @@ function pullBattle() {
       } catch {}
       try { battle.stories = (await rpc('battle_story_list2', { p_team: battle.team, p_member: battle.member })) || []; }
       catch { try { battle.stories = (await rpc('battle_story_list', { p_team: battle.team })) || []; } catch {} }
+      syncWeights();
       try { battle.admin = (await rpc('battle_admin_get', { p_team: battle.team })) || ''; battle.adminSetup = true; } catch { battle.adminSetup = false; }
       battle.changed = before !== JSON.stringify([battle.rows, battle.profiles, battle.stories]);
     } catch { battle.error = 'Synchronisierung fehlgeschlagen'; battle.changed = true; }
@@ -901,7 +905,7 @@ async function battleStart() {
     code = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_');
   }
   settings.name = name; saveSettings();
-  battle.team = code; battle.rows = []; battle.error = ''; saveBattle();
+  battle.team = code; battle.rows = []; battle.wrows = []; battle.wShared = false; battle.error = ''; saveBattle();
   for (let i = 0; i <= 31; i++) { const k = shiftKey(todayKey(), -i); if (dayEntries(k).length) pending.add(k); }
   pending.add(todayKey()); savePending();
   state.joinCode = '';
@@ -918,137 +922,386 @@ async function shareInvite() {
 }
 
 /* ---------- Gewicht ---------- */
-const W_RANGES = { week: { label: 'Woche', days: 7 }, month: { label: 'Monat', days: 30 }, all: { label: 'Alle', days: null } };
-const fmtKg = n => nf1.format(Math.round(n * 10) / 10);
+// Zeiträume sind rollierend: „3 Monate“ = die letzten 90 Tage bis heute
+const W_RANGES = { m1: { label: '1 Monat', days: 30 }, m3: { label: '3 Monate', days: 90 }, m6: { label: '6 Monate', days: 182 }, all: { label: 'Alle', days: null } };
+const W_GOALS = { gain: '↗ Zunehmen', lose: '↘ Abnehmen', keep: '→ Halten' };
+const ME_COLOR = '#30d158';
+const W_COLORS = ['#0a84ff', '#ff453a', '#bf5af2', '#ffd60a', '#64d2ff', '#ff9f0a', '#ff6482'];
+const nfKg = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const fmtKg = n => nfKg.format(Math.round(n * 10) / 10);
 const fmtKg2 = n => new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 }).format(Math.round(n * 100) / 100);
-const signed = (n, f = fmtKg) => (n > 0 ? '+' : n < 0 ? '−' : '±') + f(Math.abs(n));
+const signed = (n, f = fmtKg) => (Math.round(n * 10) === 0 ? '±' + f(0) : (n > 0 ? '+' : '−') + f(Math.abs(n)));
 const sortedWeights = () => Object.entries(weights).sort((a, b) => a[0].localeCompare(b[0]));
 const daysBetween = (a, b) => Math.round((keyToDate(b) - keyToDate(a)) / 86400000);
 
-function viewWeight() {
-  const all = sortedWeights();
-  const head = `<header class="page-head row-head"><h1>Gewicht</h1><button class="plus-btn lg" data-action="weight-add" aria-label="Gewicht eintragen">${ICON.plus}</button></header>`;
-  const fab = '';
-  if (!all.length) return head + `<section class="card w-empty">
-      <p>Trag dein Gewicht regelmäßig ein, am besten morgens vor dem Frühstück. Hier siehst du dann deinen Verlauf.</p>
-      <button class="btn primary block" data-action="weight-add">Gewicht eintragen</button>
-      <button class="link" data-action="weight-past">Vergangenes Gewicht eintragen</button>
-    </section>` + fab;
-
-  if (!W_RANGES[state.wRange]) state.wRange = 'week';
-  const t = todayKey();
-  const range = W_RANGES[state.wRange];
-  const from = range.days ? shiftKey(t, -(range.days - 1)) : all[0][0];
-  const pts = all.filter(([k]) => k >= from);
-  const last = all[all.length - 1];
-  const before = all.filter(([k]) => k < from).pop();
-  const startPt = before || pts[0];
-  const diff = startPt ? last[1] - startPt[1] : 0;
-  const span = startPt ? daysBetween(startPt[0], last[0]) : 0;
-  const perDay = span > 0 ? diff / span : 0;
-
-  return head + `
-  <div class="segmented">
-    ${Object.entries(W_RANGES).map(([id, r]) => `<button class="${state.wRange === id ? 'active' : ''}" data-action="weight-range" data-range="${id}">${r.label}</button>`).join('')}
-  </div>
-  <section class="w-stats num">
-    <div class="card"><small>Aktuell</small><b>${fmtKg(last[1])}<span> kg</span></b></div>
-    <div class="card"><small>Veränderung</small><b class="${diff > 0 ? 'up' : diff < 0 ? 'down' : ''}">${signed(diff)}<span> kg</span></b></div>
-    <div class="card"><small>Ø pro Tag</small><b>${signed(perDay, fmtKg2)}<span> kg</span></b></div>
-  </section>
-  <section class="card w-chart-card">
-    <div class="w-readout num" id="w-readout">${dayLabel(last[0])} · ${fmtKg(last[1])} kg</div>
-    <div class="w-chart" id="w-chart">${weightChart(pts.length ? pts : [last], from, t)}</div>
-  </section>
-  <button class="link past-link" data-action="weight-past">Vergangenes Gewicht eintragen</button>
-  <section class="card list-card">
-    <div class="card-title"><h2>Einträge</h2></div>
-    ${all.slice(-30).reverse().map(([k, v], i) => {
-      const prev = all[all.length - 2 - i];
-      return `<button class="row" data-action="weight-edit" data-key="${k}">
-        <span class="main"><b>${dayLabel(k)}</b><small>${keyToDate(k).toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' })}</small></span>
-        <span class="val num">${fmtKg(v)} kg ${prev ? `<small>${signed(v - prev[1])}</small>` : ''}</span>
-      </button>`;
-    }).join('')}
-  </section>` + fab;
+// Ansicht merken: Zeitraum, kg/Veränderung, eingeblendete Personen, feste Farben
+const wView = Object.assign({ range: 'm1', mode: 'kg', show: [], colors: {} }, store.get('kt_wview', {}));
+if (!W_RANGES[wView.range]) wView.range = 'm1';
+const saveWView = () => store.set('kt_wview', wView);
+function colorFor(id) {
+  if (id === battle.member || id === 'me') return ME_COLOR;
+  if (wView.colors[id] == null) {
+    const used = new Set(Object.values(wView.colors));
+    let i = 0; while (used.has(i) && i < W_COLORS.length) i++;
+    wView.colors[id] = i % W_COLORS.length; saveWView();
+  }
+  return W_COLORS[wView.colors[id]];
+}
+// „Gut“ oder „schlecht“ je nach Gewichtsziel
+function wTone(diff) {
+  const g = settings.wGoal || 'gain';
+  if (Math.round(diff * 10) === 0) return '';
+  if (g === 'keep') return Math.abs(diff) <= 1 ? 'good' : 'bad';
+  return (g === 'gain' ? diff > 0 : diff < 0) ? 'good' : 'bad';
 }
 
-function weightChart(pts, from, to) {
-  const W = 340, H = 190, L = 34, R = 12, T = 14, B = 24;
-  const x0 = keyToDate(from).getTime(), x1 = Math.max(keyToDate(to).getTime(), x0 + 86400000);
-  const vals = pts.map(p => p[1]);
-  let lo = Math.min(...vals), hi = Math.max(...vals);
-  const pad = Math.max(0.4, (hi - lo) * 0.15); lo -= pad; hi += pad;
-  const spanV = hi - lo, step = [0.5, 1, 2, 5, 10].find(s => spanV / s <= 4) || 20;
-  lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
-  const X = k => L + (keyToDate(k).getTime() - x0) / (x1 - x0) * (W - L - R);
-  const Y = v => T + (hi - v) / (hi - lo) * (H - T - B);
-  const grid = []; for (let v = lo; v <= hi + 1e-9; v += step) grid.push(v);
-  const days = Math.round((x1 - x0) / 86400000) + 1;
-  const ticks = [];
-  if (days <= 8) for (let i = 0; i < days; i++) { const k = shiftKey(from, i); ticks.push([k, weekday(k)]); }
-  else if (days <= 40) for (let i = 0; i < days; i += 7) { const k = shiftKey(from, i); ticks.push([k, keyToDate(k).toLocaleDateString('de-DE', { day: 'numeric', month: 'numeric' })]); }
-  else {
-    const n = Math.min(5, Math.max(2, Math.round(days / 30)));
-    for (let i = 0; i < n; i++) { const k = shiftKey(from, Math.round(i * (days - 1) / (n - 1))); ticks.push([k, keyToDate(k).toLocaleDateString('de-DE', { month: 'short', year: '2-digit' }).replace('.', '')]); }
+/* --- Gewicht im Battle teilen (Supabase: battle_weights) --- */
+let wPending = new Set(store.get('kt_wpending', []));
+const saveWPending = () => store.set('kt_wpending', [...wPending]);
+const shareWeight = () => settings.shareWeight !== false;
+function weightChanged(k) {
+  wPending.add(k); saveWPending();
+  clearTimeout(weightChanged.t); weightChanged.t = setTimeout(syncWeights, 1500);
+}
+let wSyncing = null;
+function syncWeights({ pull = true } = {}) {
+  if (!BATTLE_ON || !battle.team || !battle.key || !navigator.onLine) return Promise.resolve(false);
+  wSyncing ||= (async () => {
+    let changed = false;
+    const setupBefore = battle.wSetup;
+    try {
+      if (!shareWeight()) {
+        if (battle.wShared) { await rpc('battle_weight_push', { ...authArgs(), p_weights: [], p_clear: true }); battle.wShared = false; }
+      } else if (!battle.wShared) {
+        // erstes Teilen: alle Einträge (in Paketen) hochladen
+        const all = sortedWeights().map(([day, kg]) => ({ day, kg }));
+        for (let i = 0; i < Math.max(1, all.length); i += 500) await rpc('battle_weight_push', { ...authArgs(), p_weights: all.slice(i, i + 500), p_clear: i === 0 });
+        battle.wShared = true; wPending.clear(); saveWPending();
+      } else if (wPending.size) {
+        const keys = [...wPending].slice(0, 500);
+        await rpc('battle_weight_push', { ...authArgs(), p_weights: keys.map(day => ({ day, kg: weights[day] ?? null })), p_clear: false });
+        keys.forEach(k => wPending.delete(k)); saveWPending();
+      }
+      if (pull) {
+        const rows = (await rpc('battle_weight_pull', authArgs())) || [];
+        const next = rows.map(r => ({ member: r.member, day: String(r.day).slice(0, 10), kg: +r.kg })).filter(r => r.kg > 0);
+        changed = JSON.stringify(next) !== JSON.stringify(battle.wrows || []);
+        battle.wrows = next;
+      }
+      battle.wSetup = true;
+    } catch (e) {
+      if (/kicked/i.test(e.message)) { leaveKicked(); return false; }
+      // Funktion fehlt in Supabase (SQL noch nicht ausgeführt) → nur eigene Linie
+      if (/battle_weight|function|schema cache|404/i.test(e.message)) battle.wSetup = false;
+    }
+    saveBattle();
+    return changed || setupBefore !== battle.wSetup;
+  })().finally(() => { wSyncing = null; });
+  return wSyncing;
+}
+
+// Alle Personen mit Gewichtsverlauf: ich + Freunde aus dem Battle
+function weightPeople() {
+  const me = { id: battle.member || 'me', me: true, name: settings.name || 'Ich', pts: sortedWeights() };
+  const list = [me];
+  if (battle.team && shareWeight()) {
+    const names = new Map(); for (const r of battle.rows || []) names.set(r.member, r.name);
+    const by = new Map();
+    for (const r of battle.wrows || []) {
+      if (r.member === battle.member || !names.has(r.member)) continue;   // nur aktuelle Mitglieder
+      if (!by.has(r.member)) by.set(r.member, []);
+      by.get(r.member).push([r.day, r.kg]);
+    }
+    for (const [id, pts] of by) list.push({ id, me: false, name: names.get(id), pts: pts.sort((a, b) => a[0].localeCompare(b[0])) });
   }
-  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join('');
-  const lastP = pts[pts.length - 1];
-  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Gewichtsverlauf">
-    ${grid.map(v => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" class="gl"/><text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end" class="ax">${fmtKg(v)}</text>`).join('')}
-    ${ticks.map(([k, lbl], i) => `<text x="${X(k)}" y="${H - 6}" text-anchor="${i === 0 && days > 8 ? 'start' : i === ticks.length - 1 && days > 40 ? 'end' : 'middle'}" class="ax">${lbl}</text>`).join('')}
-    <path d="${line}" fill="none" stroke="var(--orange)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" class="w-line" pathLength="1"/>
-    ${pts.length <= 31 ? pts.map(p => `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="3" fill="var(--orange)"/>`).join('') : ''}
-    <circle cx="${X(lastP[0])}" cy="${Y(lastP[1])}" r="5" fill="var(--orange)" stroke="var(--card)" stroke-width="2"/>
-    <line id="w-cross" x1="0" x2="0" y1="${T}" y2="${H - B}" class="cross" visibility="hidden"/>
-    <circle id="w-dot" r="6" fill="#fff" stroke="var(--orange)" stroke-width="2.5" visibility="hidden"/>
-    <rect x="${L}" y="0" width="${W - L - R}" height="${H}" fill="transparent" class="hit" data-pts='${JSON.stringify(pts.map(p => [X(p[0]), Y(p[1]), p[0], p[1]]))}'/>
+  list.forEach(p => { p.color = colorFor(p.id); p.on = p.me ? !wView.show.includes('-me') : wView.show.includes(p.id); });
+  return list;
+}
+const wInterp = (a, b, k) => a[1] + (b[1] - a[1]) * daysBetween(a[0], k) / Math.max(1, daysBetween(a[0], b[0]));
+// Wert einer Person an einem Tag (zwischen zwei Einträgen linear, sonst letzter bekannter)
+function wValueAt(pts, k) {
+  let prev = null;
+  for (const p of pts) { if (p[0] === k) return p[1]; if (p[0] > k) return prev ? wInterp(prev, p, k) : null; prev = p; }
+  return prev ? prev[1] : null;
+}
+// Linie im sichtbaren Bereich; ältere Einträge davor lassen die Linie am linken Rand beginnen
+function wClip(pts, x0, x1) {
+  const inR = pts.filter(p => p[0] >= x0 && p[0] <= x1).map(p => [p[0], p[1], 1]);
+  const before = pts.filter(p => p[0] < x0).pop();
+  if (before && (!inR.length || inR[0][0] > x0)) {
+    const next = pts.find(p => p[0] > x0);
+    inR.unshift([x0, next ? wInterp(before, next, x0) : before[1], 0]);
+  }
+  return inR;
+}
+
+function viewWeight() {
+  const all = sortedWeights();
+  const t = todayKey();
+  const range = W_RANGES[wView.range];
+  const morph = lastView === 'weight';
+  const head = `<header class="page-head row-head"><h1>Gewicht</h1><button class="plus-btn lg" data-action="weight-add" aria-label="Gewicht eintragen">${ICON.plus}</button></header>`;
+
+  // ---- Hero-Karte: aktuelles Gewicht + Veränderungen
+  const goalChip = `<button class="w-goal" data-action="w-goal">🎯 ${W_GOALS[settings.wGoal || 'gain']}</button>`;
+  let hero;
+  if (!all.length) {
+    hero = `<section class="card summary hero w-hero">
+      ${goalChip}
+      <span class="rc-label">Aktuelles Gewicht</span>
+      <div class="w-now num"><b>–</b><span>kg</span></div>
+      <p class="hero-tip">Trag dein Gewicht regelmäßig ein, am besten morgens vor dem Frühstück.</p>
+      <button class="btn primary block" data-action="weight-add" style="margin-top:14px">${ICON.plus} Gewicht eintragen</button>
+    </section>`;
+  } else {
+    const last = all[all.length - 1], first = all[0];
+    const sinceStart = last[1] - first[1];
+    const rFrom = range.days ? shiftKey(t, -(range.days - 1)) : first[0];
+    const startVal = wValueAt(all, rFrom) ?? all.find(p => p[0] >= rFrom)?.[1];
+    const inRange = all.length > 1 && startVal != null && all.some(p => p[0] >= rFrom);
+    const rDiff = inRange ? last[1] - startVal : null;
+    const stat = (icon, label, d, sub) => `<div><small>${icon} ${label}</small><b class="${d == null ? '' : wTone(d)}">${d == null ? '–' : signed(d) + '<span> kg</span>'}</b><em>${sub}</em></div>`;
+    hero = `<section class="card summary hero w-hero">
+      ${goalChip}
+      <span class="rc-label">Aktuelles Gewicht</span>
+      <div class="w-now num"><b>${fmtKg(last[1])}</b><span>kg</span></div>
+      <p class="w-when">${last[0] === t ? 'Heute eingetragen' : dayLabel(last[0]) + ' eingetragen'}</p>
+      <div class="hero-stats num">
+        ${stat('🏁', 'Seit Start', all.length > 1 ? sinceStart : null, 'seit ' + shortDate(first[0], first[0].slice(0, 4) !== t.slice(0, 4)))}
+        ${stat('📅', range.label, rDiff, range.days ? 'letzte ' + range.days + ' Tage' : 'gesamter Verlauf')}
+      </div>
+    </section>`;
+  }
+
+  // ---- Diagramm-Karte
+  const people = weightPeople();
+  const withData = people.filter(p => p.pts.length);
+  const friendsHint = !battle.team ? ''
+    : !shareWeight() ? '<p class="w-hint">Vergleich aus – im Profil unter „Gewicht teilen“ einschalten.</p>'
+    : battle.wSetup === false ? '<p class="w-hint">Für den Vergleich muss einmalig das neue SQL in Supabase ausgeführt werden.</p>'
+    : withData.length < 2 ? '<p class="w-hint">Deine Freunde erscheinen hier, sobald sie ihr Gewicht eintragen.</p>' : '';
+  const chips = withData.length > 1 || (withData.length === 1 && !withData[0].me) ? `<div class="w-people">${withData.map(p => `
+      <button class="w-chip ${p.on ? 'on' : ''}" data-action="w-person" data-id="${esc(p.id)}" style="--pc:${p.color}" aria-pressed="${p.on}">
+        ${avatar(p, 'xs')}<span>${p.me ? 'Ich' : esc(p.name)}</span><i class="w-check">${p.on ? '✓' : ''}</i>
+      </button>`).join('')}</div>` : '';
+  const chart = withData.length ? `<section class="card w-chart-card">
+      <div class="card-title w-title"><h2>Verlauf</h2>
+        <div class="segmented mini">${[['kg', 'kg'], ['delta', 'Veränderung']].map(([id, l]) => `<button class="${wView.mode === id ? 'active' : ''}" data-action="w-mode" data-mode="${id}">${l}</button>`).join('')}</div>
+      </div>
+      <div class="segmented">
+        ${Object.entries(W_RANGES).map(([id, r]) => `<button class="${wView.range === id ? 'active' : ''}" data-action="weight-range" data-range="${id}">${r.label}</button>`).join('')}
+      </div>
+      <div class="w-chart" id="w-chart">${weightChart(withData.filter(p => p.on), morph)}<div class="w-tip" hidden></div></div>
+      ${chips}${friendsHint}
+    </section>` : (friendsHint ? `<section class="card">${friendsHint}</section>` : '');
+
+  // ---- Einträge
+  const list = all.length ? `<section class="card list-card">
+    <div class="card-title"><h2>Letzte Einträge</h2><button class="link" data-action="weight-past">+ Vergangenes</button></div>
+    ${all.slice(-30).reverse().map(([k, v], i) => {
+      const prev = all[all.length - 2 - i];
+      const d = prev ? v - prev[1] : null;
+      return `<button class="row" data-action="weight-edit" data-key="${k}">
+        <span class="main"><b>${dayLabel(k)}</b><small>${keyToDate(k).toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' })}</small></span>
+        <span class="val num">${fmtKg(v)} <small>kg</small>${d != null ? `<em class="w-delta ${wTone(d)}">${signed(d)}</em>` : ''}</span>
+      </button>`;
+    }).join('')}
+  </section>` : `<button class="link past-link" data-action="weight-past">Vergangenes Gewicht eintragen</button>`;
+
+  return head + hero + chart + list;
+}
+
+const WC = { W: 340, H: 210, L: 36, R: 14, T: 14, B: 26 };
+function weightChart(series, morph) {
+  const { W, H, L, R, T, B } = WC;
+  const t = todayKey();
+  if (!series.length) return `<div class="w-none">Tippe unten auf eine Person, um ihre Linie einzublenden.</div>`;
+  const range = W_RANGES[wView.range];
+  const rFrom = range.days ? shiftKey(t, -(range.days - 1)) : series.map(s => s.pts[0][0]).sort()[0];
+  // Linker Rand = Beginn des Zeitraums, aber nie leere Fläche vor dem ersten Eintrag
+  const starts = series.map(s => s.pts.some(p => p[0] < rFrom) ? rFrom : s.pts.find(p => p[0] >= rFrom)?.[0]).filter(Boolean);
+  let x0 = starts.sort()[0] || rFrom;
+  const x1 = t;
+  if (x0 >= x1) x0 = shiftKey(x1, -1);
+  const lines = series.map(s => {
+    const pts = wClip(s.pts, x0, x1);
+    const base = pts.length ? pts[0][1] : 0;
+    return { s, pts, base, val: v => wView.mode === 'delta' ? v - base : v };
+  }).filter(l => l.pts.length);
+  if (!lines.length) return `<div class="w-none">Keine Einträge in diesem Zeitraum.</div>`;
+
+  // y-Achse: automatisch mit Puffer, „schöne“ Schritte
+  const vals = lines.flatMap(l => l.pts.map(p => l.val(p[1])));
+  if (wView.mode === 'delta') vals.push(0);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  const pad = Math.max(wView.mode === 'delta' ? 0.3 : 0.4, (hi - lo) * 0.14); lo -= pad; hi += pad;
+  const step = [0.2, 0.5, 1, 2, 5, 10, 20].find(s => (hi - lo) / s <= 4.5) || 50;
+  lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
+  const span = Math.max(1, daysBetween(x0, x1));
+  const X = k => L + daysBetween(x0, k) / span * (W - L - R);
+  const Y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+  const grid = []; for (let v = lo; v <= hi + 1e-9; v += step) grid.push(Math.round(v * 100) / 100);
+  const yl = v => wView.mode === 'delta' ? (Math.abs(v) < 1e-9 ? '0' : (v > 0 ? '+' : '−') + fmtKg2(Math.abs(v))) : fmtKg2(v);
+
+  // x-Achse: 4 gleichmäßige Beschriftungen
+  const n = span < 3 ? span + 1 : 4;
+  const ticks = Array.from({ length: n }, (_, i) => shiftKey(x0, Math.round(i * span / (n - 1))));
+  const tl = k => span > 200 ? keyToDate(k).toLocaleDateString('de-DE', { month: 'short', year: '2-digit' }).replace('.', '') : shortDate(k).replace('.', '');
+
+  const single = lines.length === 1;
+  const groups = lines.map(l => {
+    const xy = l.pts.map(p => [+X(p[0]).toFixed(1), +Y(l.val(p[1])).toFixed(1)]);
+    const d = xy.map((p, i) => `${i ? 'L' : 'M'}${p[0]},${p[1]}`).join('');
+    const lastP = xy[xy.length - 1], lastK = l.pts[l.pts.length - 1][0];
+    // Letzter Eintrag älter als heute: gestrichelt bis zum rechten Rand weiterführen
+    // Nur ein Punkt: gestrichelte Linie über die ganze Breite als Orientierung
+    const carry = xy.length === 1 ? `<path class="w-carry" d="M${L},${lastP[1]}H${W - R}" stroke="${l.s.color}"/>`
+      : lastK < x1 ? `<path class="w-carry" d="M${lastP[0]},${lastP[1]}H${W - R}" stroke="${l.s.color}"/>` : '';
+    const real = l.pts.map((p, i) => [xy[i], p]).filter(([, p]) => p[2]);
+    const dots = real.length <= 40 ? real.map(([q]) => `<circle cx="${q[0]}" cy="${q[1]}" r="2.6" fill="${l.s.color}"/>`).join('') : '';
+    const tip = real.map(([q, p]) => [q[0], q[1], p[0], p[1], +(p[1] - l.base).toFixed(2)]);
+    return `<g class="w-series" data-id="${esc(l.s.id)}" data-name="${esc(l.s.me ? (settings.name || 'Ich') : l.s.name)}" data-color="${l.s.color}" data-tip='${JSON.stringify(tip)}'>
+      ${single ? `<path class="w-area" d="${d}L${lastP[0]},${H - B}L${xy[0][0]},${H - B}Z" fill="url(#wGrad)"/>` : ''}
+      ${carry}
+      <path class="w-glow" d="${d}" stroke="${l.s.color}"/>
+      <path class="w-line ${morph ? '' : 'draw'}" d="${d}" stroke="${l.s.color}" ${morph ? '' : 'pathLength="1"'} data-xy='${JSON.stringify(xy)}'/>
+      <g class="w-dots">${dots}<circle cx="${lastP[0]}" cy="${lastP[1]}" r="4.5" fill="${l.s.color}" stroke="var(--card)" stroke-width="2"/></g>
+    </g>`;
+  }).join('');
+  const zero = wView.mode === 'delta' ? `<line x1="${L}" x2="${W - R}" y1="${Y(0)}" y2="${Y(0)}" class="zl"/>` : '';
+  const onlyDots = lines.every(l => l.pts.length === 1);
+  return (onlyDots ? '<p class="w-first">Ab dem zweiten Eintrag siehst du hier deinen Verlauf.</p>' : '') + `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Gewichtsverlauf">
+    <defs><linearGradient id="wGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${lines[0].s.color}" stop-opacity=".28"/><stop offset="1" stop-color="${lines[0].s.color}" stop-opacity="0"/></linearGradient></defs>
+    <g class="w-grid">
+      ${grid.map(v => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" class="gl"/><text x="${L - 6}" y="${Y(v) + 3.5}" text-anchor="end" class="ax">${yl(v)}</text>`).join('')}
+      ${ticks.map((k, i) => `<text x="${X(k)}" y="${H - 7}" text-anchor="${i === 0 ? 'start' : i === ticks.length - 1 ? 'end' : 'middle'}" class="ax">${tl(k)}</text>`).join('')}
+    </g>
+    ${zero}${groups}
+    <line class="w-cross" x1="0" x2="0" y1="${T}" y2="${H - B}" visibility="hidden"/>
+    <circle class="w-hl" r="6" fill="#fff" stroke-width="3" visibility="hidden"/>
   </svg>`;
 }
 
-// Antippen/Ziehen im Diagramm zeigt Datum und Wert des nächsten Punkts
+/* --- Linien weich umfahren lassen, wenn sich Zeitraum/Personen/Werte ändern --- */
+function wResample(xy, N) {
+  if (xy.length === 1) return Array.from({ length: N }, () => xy[0]);
+  const a = xy[0][0], b = xy[xy.length - 1][0];
+  const out = []; let j = 0;
+  for (let i = 0; i < N; i++) {
+    const x = a + (b - a) * i / (N - 1);
+    while (j < xy.length - 2 && xy[j + 1][0] < x) j++;
+    const p = xy[j], q = xy[j + 1];
+    const f = q[0] === p[0] ? 0 : clamp((x - p[0]) / (q[0] - p[0]), 0, 1);
+    out.push([x, p[1] + (q[1] - p[1]) * f]);
+  }
+  return out;
+}
+function captureWeightChart() {
+  const m = new Map();
+  document.querySelectorAll('#w-chart .w-line[data-xy]').forEach(p => m.set(p.closest('.w-series').dataset.id, JSON.parse(p.dataset.xy)));
+  return m;
+}
+function morphWeightChart(prev) {
+  const chart = $('#w-chart');
+  if (!chart || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  chart.classList.add('morphing');
+  const N = 72, dur = 520, t0 = performance.now();
+  const jobs = [];
+  chart.querySelectorAll('.w-series').forEach(g => {
+    const line = g.querySelector('.w-line'), xy = JSON.parse(line.dataset.xy);
+    const old = prev.get(g.dataset.id);
+    if (!old) { g.classList.add('fade-in'); return; }
+    const from = wResample(old, N), to = wResample(xy, N);
+    jobs.push({ g, line, glow: g.querySelector('.w-glow'), area: g.querySelector('.w-area'), from, to, final: [line.getAttribute('d'), g.querySelector('.w-area')?.getAttribute('d')] });
+  });
+  const bottom = WC.H - WC.B;
+  const frame = now => {
+    const p = Math.min(1, (now - t0) / dur), e = p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+    for (const j of jobs) {
+      if (!j.line.isConnected) continue;
+      if (p >= 1) { j.line.setAttribute('d', j.final[0]); j.glow.setAttribute('d', j.final[0]); if (j.area) j.area.setAttribute('d', j.final[1]); continue; }
+      const pts = j.from.map((a, i) => [a[0] + (j.to[i][0] - a[0]) * e, a[1] + (j.to[i][1] - a[1]) * e]);
+      const d = pts.map((q, i) => `${i ? 'L' : 'M'}${q[0].toFixed(1)},${q[1].toFixed(1)}`).join('');
+      j.line.setAttribute('d', d); j.glow.setAttribute('d', d);
+      if (j.area) j.area.setAttribute('d', `${d}L${pts[N - 1][0].toFixed(1)},${bottom}L${pts[0][0].toFixed(1)},${bottom}Z`);
+    }
+    if (p < 1) requestAnimationFrame(frame); else chart.classList.remove('morphing');
+  };
+  requestAnimationFrame(frame);
+}
+
+// Antippen/Ziehen im Diagramm: nächsten Punkt mit Name, Datum und Gewicht zeigen
 function weightPointer(e) {
-  const hit = e.target.closest?.('.w-chart .hit');
-  if (!hit) return;
-  const svg = hit.ownerSVGElement;
-  const pts = JSON.parse(hit.dataset.pts);
-  const box = svg.getBoundingClientRect();
-  const x = (e.clientX - box.left) / box.width * svg.viewBox.baseVal.width;
-  let best = pts[0];
-  for (const p of pts) if (Math.abs(p[0] - x) < Math.abs(best[0] - x)) best = p;
-  const cross = svg.querySelector('#w-cross'), dot = svg.querySelector('#w-dot');
-  cross.setAttribute('x1', best[0]); cross.setAttribute('x2', best[0]); cross.setAttribute('visibility', 'visible');
-  dot.setAttribute('cx', best[0]); dot.setAttribute('cy', best[1]); dot.setAttribute('visibility', 'visible');
-  $('#w-readout').textContent = `${keyToDate(best[2]).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })} · ${fmtKg(best[3])} kg`;
+  const chart = e.target.closest?.('#w-chart');
+  if (!chart) { if (e.type === 'pointerdown') $('#w-chart .w-tip')?.setAttribute('hidden', ''); return; }
+  const svg = chart.querySelector('svg'); if (!svg) return;
+  const box = svg.getBoundingClientRect(), k = WC.W / box.width;
+  const x = (e.clientX - box.left) * k, y = (e.clientY - box.top) * k;
+  let best = null, bd = Infinity;
+  svg.querySelectorAll('.w-series').forEach(g => {
+    for (const p of JSON.parse(g.dataset.tip)) {
+      const d = Math.abs(p[0] - x) * 1.6 + Math.abs(p[1] - y) * 0.6;
+      if (d < bd) { bd = d; best = { p, g }; }
+    }
+  });
+  const tip = chart.querySelector('.w-tip');
+  if (!best) return;
+  const [px, py, day, kg, delta] = best.p, color = best.g.dataset.color;
+  const cross = svg.querySelector('.w-cross'), hl = svg.querySelector('.w-hl');
+  cross.setAttribute('x1', px); cross.setAttribute('x2', px); cross.setAttribute('visibility', 'visible');
+  hl.setAttribute('cx', px); hl.setAttribute('cy', py); hl.setAttribute('stroke', color); hl.setAttribute('visibility', 'visible');
+  tip.innerHTML = `<b><i style="background:${color}"></i>${esc(best.g.dataset.name)}</b>
+    <span>${keyToDate(day).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</span>
+    <strong class="num">${fmtKg(kg)} kg${wView.mode === 'delta' ? ` <small>(${signed(delta)})</small>` : ''}</strong>`;
+  tip.hidden = false;
+  const cw = chart.clientWidth, tw = tip.offsetWidth, th = tip.offsetHeight;
+  const left = clamp(px / k - tw / 2, 0, cw - tw);
+  let top = py / k - th - 12; if (top < 0) top = py / k + 14;
+  tip.style.transform = `translate3d(${left}px, ${top}px, 0)`;
 }
 document.addEventListener('pointerdown', weightPointer);
-document.addEventListener('pointermove', e => { if (e.buttons || e.pointerType === 'mouse') weightPointer(e); });
+document.addEventListener('pointermove', e => { if (e.buttons || e.pointerType === 'mouse') { if (e.target.closest?.('#w-chart')) weightPointer(e); } });
 
 // „Gewicht eintragen“: Fenster mit großem Zahlenfeld und Schnellknöpfen
 function openWeightSheet({ key = null, past = false } = {}) {
   const all = sortedWeights();
   const editing = key && weights[key] != null;
-  const start = editing ? weights[key] : (all.length ? all[all.length - 1][1] : 75);
+  const lastE = all[all.length - 1];
+  const start = editing ? weights[key] : (lastE ? lastE[1] : 75);
   const sheet = openSheet(`
     <div class="sheet-top">
       <div class="grow"><h2>${editing ? 'Gewicht bearbeiten' : past ? 'Vergangenes Gewicht' : 'Gewicht eintragen'}</h2>
-        ${editing ? `<small>${dayLabel(key)}</small>` : ''}</div>
+        <small>${editing ? dayLabel(key) : past ? 'Datum unten wählen' : 'Heute · am besten morgens'}</small></div>
       <button class="icon-btn" data-action="close-sheet" aria-label="Schließen">${ICON.close}</button>
     </div>
-    <label class="big-field"><input id="kg" type="text" inputmode="decimal" value="${fmtKg(start)}" aria-label="Gewicht in kg"><span>kg</span></label>
-    <div class="quick">
-      ${[-0.5, -0.2, 0.2, 0.5].map(d => `<button class="pill" data-wstep="${d}">${d > 0 ? '+' : '−'}${fmtKg(Math.abs(d))}</button>`).join('')}
+    <div class="w-entry">
+      <button class="round-btn" data-wstep="-0.1" aria-label="0,1 kg weniger">${ICON.minus}</button>
+      <label class="big-field"><input id="kg" type="text" inputmode="decimal" value="${fmtKg(start)}" aria-label="Gewicht in kg"><span>kg</span></label>
+      <button class="round-btn" data-wstep="0.1" aria-label="0,1 kg mehr">${ICON.plus}</button>
     </div>
-    ${past && !editing ? `<div class="field-row"><span class="muted">Datum</span><input type="date" id="kg-date" value="${shiftKey(todayKey(), -1)}" max="${todayKey()}"></div>` : ''}
+    <p class="w-cmp num" id="kg-cmp">${lastE && !editing ? `Letzter Eintrag: ${fmtKg(lastE[1])} kg (${dayLabel(lastE[0])})` : '&nbsp;'}</p>
+    <div class="quick">
+      ${[-1, -0.5, 0.5, 1].map(d => `<button class="pill" data-wstep="${d}">${d > 0 ? '+' : '−'}${fmtKg2(Math.abs(d))}</button>`).join('')}
+    </div>
+    ${past && !editing ? `<label class="field-row w-date"><span class="muted">Datum</span><input type="date" id="kg-date" value="${shiftKey(todayKey(), -1)}" max="${todayKey()}"></label>` : ''}
     ${editing ? `<button class="link danger-link" id="kg-del">Eintrag löschen</button>` : ''}
     <div class="actions two-eq">
       <button class="btn" data-action="close-sheet">Abbrechen</button>
-      <button class="btn white" id="kg-save">Speichern</button>
+      <button class="btn primary" id="kg-save">Speichern</button>
     </div>`);
-  const input = sheet.querySelector('#kg');
+  const input = sheet.querySelector('#kg'), cmp = sheet.querySelector('#kg-cmp');
   let before = '';
+  const showCmp = () => {
+    if (!lastE || editing) return;
+    const v = parseNum(input.value.trim() || before);
+    if (!(v > 0)) return;
+    const d = v - lastE[1];
+    cmp.innerHTML = `${signed(d)} kg zum letzten Eintrag <small>(${fmtKg(lastE[1])} kg)</small>`;
+    cmp.className = 'w-cmp num ' + wTone(d);
+  };
   input.addEventListener('focus', () => { before = input.value; input.placeholder = before; input.value = ''; });
-  input.addEventListener('blur', () => { if (!input.value.trim()) input.value = before; });
+  input.addEventListener('blur', () => { if (!input.value.trim()) input.value = before; showCmp(); });
+  input.addEventListener('input', showCmp);
   sheet.addEventListener('click', e => {
     const st = e.target.closest('[data-wstep]');
     if (st) {
@@ -1056,18 +1309,20 @@ function openWeightSheet({ key = null, past = false } = {}) {
       const v = parseNum(input.value.trim() || before) || 0;
       input.value = fmtKg(Math.max(0, v + +st.dataset.wstep));
       input.classList.remove('bump'); void input.offsetWidth; input.classList.add('bump');
+      showCmp();
     }
   });
   sheet.querySelector('#kg-save').addEventListener('click', () => {
     const v = parseNum(input.value.trim() || before);
     const k = editing ? key : (sheet.querySelector('#kg-date')?.value || todayKey());
     if (!(v >= 20 && v <= 400)) { toast('Bitte ein gültiges Gewicht eingeben'); return; }
-    weights[k] = Math.round(v * 10) / 10; saveWeights();
+    if (k > todayKey()) { toast('Datum liegt in der Zukunft'); return; }
+    weights[k] = Math.round(v * 10) / 10; saveWeights(); weightChanged(k);
     closeSheet(); render(); flashSuccess();
   });
   sheet.querySelector('#kg-del')?.addEventListener('click', () => {
-    const old = weights[key]; delete weights[key]; saveWeights(); closeSheet(); render();
-    toast('Eintrag gelöscht', 'Rückgängig', () => { weights[key] = old; saveWeights(); render(); });
+    const old = weights[key]; delete weights[key]; saveWeights(); weightChanged(key); closeSheet(); render();
+    toast('Eintrag gelöscht', 'Rückgängig', () => { weights[key] = old; saveWeights(); weightChanged(key); render(); });
   });
 }
 
@@ -1443,7 +1698,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 /* ---------- Mitglieder & Admin ---------- */
 function leaveKicked() {
-  battle.team = ''; battle.rows = []; battle.chat = []; battle.stories = []; battle.admin = ''; battle.chatSince = '';
+  battle.team = ''; battle.rows = []; battle.chat = []; battle.stories = []; battle.admin = ''; battle.chatSince = ''; battle.wrows = []; battle.wShared = false;
   saveBattle(); pending = new Set(); savePending();
   render();
   toast('Du wurdest vom Admin aus dem Battle entfernt.');
@@ -1478,6 +1733,7 @@ async function openMembersSheet() {
       try {
         await rpc('battle_admin_kick', { ...authArgs(), p_target: p.id });
         battle.rows = battle.rows.filter(r => r.member !== p.id); battle.stories = (battle.stories || []).filter(s => s.member !== p.id);
+        battle.wrows = (battle.wrows || []).filter(r => r.member !== p.id);
         saveBattle(); render(); flashSuccess(`${p.name} entfernt`); openMembersSheet();
       } catch { toast('Entfernen fehlgeschlagen'); openMembersSheet(); }
     });
@@ -1501,6 +1757,7 @@ const PI = {
   trash: '<svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>',
   sound: '<svg viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>',
   chat: '<svg viewBox="0 0 24 24"><path d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.4A8.5 8.5 0 1 1 21 12z"/></svg>',
+  scale: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8 9a5.5 5.5 0 0 1 8 0l-2.2 2.4a2.5 2.5 0 0 0-3.6 0z"/></svg>',
   users: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/></svg>',
 };
 function prow(icon, color, label, value, action, extra = '') {
@@ -1539,6 +1796,7 @@ function viewProfile() {
   <section class="card plist">
     ${prow('chat', '#ff2d55', 'Gruppenchat', chatUnread() ? chatUnread() + ' neu' : null, 'chat')}
     ${prow('users', '#30d158', 'Mitglieder' + (isAdmin() ? ' verwalten' : ''), battleData().length, 'members')}
+    ${prow('scale', '#0a84ff', 'Gewicht teilen', shareWeight() ? 'An' : 'Aus', 'toggle-wshare')}
     ${prow('share', '#ffd60a', 'Einladungslink senden', null, 'battle-share')}
     ${prow('leave', '#ff453a', 'Battle verlassen', null, 'battle-leave')}
   </section>` : ''}
@@ -1551,7 +1809,7 @@ function viewProfile() {
     ${prow('trash', '#ff453a', '<span style="color:var(--danger)">Alle Daten löschen</span>', null, 'reset')}
   </section>
   <input type="file" id="import-file" accept="application/json,.json" hidden>
-  <p class="about">Deine Einträge und dein Gewicht bleiben auf diesem Gerät. Fürs Battle werden nur Tagessummen geteilt.<br>
+  <p class="about">Deine Einträge und dein Gewicht bleiben auf diesem Gerät. Fürs Battle werden nur Tagessummen (und, wenn eingeschaltet, dein Gewicht) geteilt.<br>
   Produktdaten: <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> · Version ${APP_VERSION}</p>`;
 }
 
@@ -2409,14 +2667,22 @@ document.addEventListener('click', e => {
     case 'weight-add': openWeightSheet(); break;
     case 'weight-past': openWeightSheet({ past: true }); break;
     case 'weight-edit': openWeightSheet({ key: el.dataset.key }); break;
-    case 'weight-range': state.wRange = el.dataset.range; render(); break;
+    case 'weight-range': wView.range = el.dataset.range; saveWView(); Sound.tap(); render(); break;
+    case 'w-mode': wView.mode = el.dataset.mode; saveWView(); Sound.tap(); render(); break;
+    case 'w-person': {
+      const id = el.dataset.id, me = id === (battle.member || 'me'), tag = me ? '-me' : id;
+      wView.show = wView.show.includes(tag) ? wView.show.filter(x => x !== tag) : [...wView.show, tag];
+      saveWView(); Sound.tap(); render(); break;
+    }
+    case 'w-goal': { const g = Object.keys(W_GOALS); settings.wGoal = g[(g.indexOf(settings.wGoal || 'gain') + 1) % g.length]; saveSettings(); Sound.tap(); render(); break; }
+    case 'toggle-wshare': settings.shareWeight = !shareWeight(); saveSettings(); render(); syncWeights().then(() => state.view === 'profile' || render()); toast(shareWeight() ? 'Dein Gewicht ist jetzt im Battle sichtbar' : 'Gewicht wird nicht mehr geteilt'); break;
     case 'battle-start': battleStart(); break;
     case 'battle-share': shareInvite(); break;
     case 'battle-refresh': pullBattle().then(() => toast(battle.error || 'Aktualisiert')); break;
     case 'battle-leave':
       askConfirm('Battle verlassen?', 'Mit dem Einladungscode kannst du später wieder beitreten.', 'Verlassen').then(ok => {
         if (!ok) return;
-        battle.team = ''; battle.rows = []; saveBattle(); pending = new Set(); savePending(); render();
+        battle.team = ''; battle.rows = []; battle.wrows = []; battle.wShared = false; saveBattle(); pending = new Set(); savePending(); render();
       });
       break;
   }

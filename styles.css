@@ -278,21 +278,70 @@ svg { display: block; }
 .hday .w b { display: block; font-size: 15px; }
 .hday .w small { color: var(--text-2); font-size: 12px; }
 
-/* ---------- Gewicht ---------- */
-.w-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 0; }
-.w-stats .card { padding: 12px 10px; margin-bottom: 12px; }
-.w-stats small { display: block; color: var(--text-2); font-size: 12px; margin-bottom: 2px; }
-.w-stats b { font-size: 20px; font-weight: 800; letter-spacing: -.02em; white-space: nowrap; }
-.w-stats b span { font-size: 13px; color: var(--text-2); font-weight: 600; }
-.w-stats b.up { color: var(--orange); } .w-stats b.down { color: var(--green); }
-.w-readout { color: var(--text-2); font-size: 14px; margin-bottom: 6px; min-height: 20px; }
-.w-chart { touch-action: pan-y; }
-.w-chart svg { width: 100%; height: auto; overflow: visible; }
-.w-chart .gl { stroke: var(--line); stroke-width: 1; }
+/* ---------- Gewicht (gleicher Stil wie die Startseite) ---------- */
+.w-hero { text-align: center; display: grid; justify-items: center; }
+.w-hero .hero-stats { width: 100%; }
+.w-now { display: flex; align-items: baseline; gap: 6px; margin-top: 4px; }
+.w-now b { font-size: 64px; font-weight: 800; letter-spacing: -.04em; line-height: 1.05; background: linear-gradient(180deg, #fff, #c8ffd6); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.w-now span { font-size: 22px; font-weight: 700; color: var(--text-2); }
+.w-when { margin: 2px 0 0; font-size: 13px; color: var(--text-2); }
+.w-hero .hero-stats b { display: block; white-space: nowrap; }
+.w-hero .hero-stats b span { font-size: 13px; color: var(--text-2); font-weight: 600; }
+.w-hero .hero-stats em { display: block; font-style: normal; font-size: 11px; color: var(--text-3); margin-top: 2px; }
+.hero-stats b.good, .w-delta.good, .w-cmp.good { color: var(--green); }
+.hero-stats b.bad, .w-delta.bad, .w-cmp.bad { color: var(--danger); }
+.w-goal { position: absolute; top: 12px; right: 12px; font-size: 12px; font-weight: 700; color: var(--text-2); background: rgba(255,255,255,.07); padding: 5px 10px; border-radius: 99px; transition: transform .15s var(--spring); }
+.w-goal:active { transform: scale(.94); }
+.w-hero .rc-label { margin-top: 30px; }
+.w-first { margin: 0 0 4px; font-size: 13px; color: var(--text-2); text-align: center; }
+.w-chart-card { padding-bottom: 14px; }
+.w-title { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.segmented.mini { margin: 0; background: var(--card-2); border-radius: 10px; padding: 2px; }
+.segmented.mini button { height: 28px; font-size: 12px; padding: 0 10px; border-radius: 8px; }
+.w-chart-card .segmented:not(.mini) { background: var(--card-2); }
+.w-chart-card .segmented:not(.mini) button.active { background: var(--card-3); }
+.w-chart { position: relative; touch-action: pan-y; user-select: none; -webkit-user-select: none; margin-top: 4px; }
+.w-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.w-chart .gl { stroke: rgba(255,255,255,.06); stroke-width: 1; }
+.w-chart .zl { stroke: rgba(255,255,255,.25); stroke-width: 1; stroke-dasharray: 4 4; }
 .w-chart .ax { fill: var(--text-3); font-size: 10px; font-variant-numeric: tabular-nums; }
-.w-chart .cross { stroke: var(--text-3); stroke-width: 1; stroke-dasharray: 3 3; }
-.w-line { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw .6s var(--ease) forwards; }
+.w-chart .w-cross { stroke: rgba(255,255,255,.35); stroke-width: 1; stroke-dasharray: 3 3; }
+.w-line { fill: none; stroke-width: 2.6; stroke-linejoin: round; stroke-linecap: round; }
+.w-glow { fill: none; stroke-width: 8; stroke-linejoin: round; stroke-linecap: round; opacity: .16; }
+.w-carry { fill: none; stroke-width: 1.6; stroke-dasharray: 3 4; opacity: .45; }
+.w-line.draw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw .8s var(--ease) forwards; }
+.w-line.draw ~ .w-dots, .w-line.draw ~ .w-dots ~ * { animation: fadeIn .4s .55s both; }
+.view:has(.w-line.draw) .w-glow, .view:has(.w-line.draw) .w-area, .view:has(.w-line.draw) .w-carry { animation: fadeIn .5s .4s both; }
 @keyframes draw { to { stroke-dashoffset: 0; } }
+.w-chart.morphing .w-dots, .w-chart.morphing .w-carry { opacity: 0; }
+.w-dots, .w-carry { transition: opacity .25s; }
+.w-chart .w-grid { animation: fadeIn .35s both; }
+.w-series.fade-in { animation: fadeIn .45s both; }
+.w-none { height: 150px; display: grid; place-items: center; text-align: center; color: var(--text-2); font-size: 14px; padding: 0 20px; }
+.w-tip { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 2; background: rgba(44,44,46,.96); border-radius: 12px; padding: 7px 10px; box-shadow: 0 8px 24px rgba(0,0,0,.45); display: grid; gap: 1px; white-space: nowrap; animation: fadeIn .15s; }
+.w-tip b { font-size: 13px; display: flex; align-items: center; gap: 6px; }
+.w-tip b i { width: 8px; height: 8px; border-radius: 50%; }
+.w-tip span { font-size: 11px; color: var(--text-2); }
+.w-tip strong { font-size: 15px; font-weight: 800; }
+.w-tip small { font-size: 12px; color: var(--text-2); font-weight: 600; }
+.w-people { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.w-chip { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 10px 0 4px; border-radius: 99px; background: var(--card-2); color: var(--text-2); font-size: 14px; font-weight: 600; box-shadow: inset 0 0 0 1.5px transparent; transition: background .2s, color .2s, box-shadow .2s, transform .15s var(--spring); }
+.w-chip:active { transform: scale(.94); }
+.w-chip .avatar.xs { width: 28px; height: 28px; font-size: 11px; opacity: .55; transition: opacity .2s; }
+.w-chip.on { color: var(--text); background: color-mix(in srgb, var(--pc) 16%, var(--card-2)); box-shadow: inset 0 0 0 1.5px var(--pc); }
+.w-chip.on .avatar.xs { opacity: 1; }
+.w-check { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 11px; font-weight: 900; color: #000; background: transparent; box-shadow: inset 0 0 0 1.5px var(--text-3); }
+.w-chip.on .w-check { background: var(--pc); box-shadow: none; animation: pop .3s var(--spring); }
+.w-hint { margin: 12px 2px 0; font-size: 13px; color: var(--text-2); }
+.w-delta { display: block; font-style: normal; font-size: 12px; font-weight: 700; color: var(--text-2); text-align: right; }
+.list-card .card-title .link { font-size: 14px; }
+/* Gewicht eintragen */
+.w-entry { display: flex; align-items: center; gap: 10px; }
+.w-entry .big-field { flex: 1; min-width: 0; background: radial-gradient(90% 90% at 50% 0%, rgba(48,209,88,.14), transparent 70%), var(--card-2); }
+.w-cmp { text-align: center; margin: 10px 0 0; font-size: 14px; font-weight: 600; color: var(--text-2); min-height: 20px; }
+.w-cmp small { color: var(--text-3); font-weight: 500; }
+.w-date { margin-top: 14px; }
+.w-date input { font-size: 16px; }
 .past-link { display: block; margin: 2px 4px 14px; }
 .view:has(.fab) { padding-bottom: 100px; }
 .list-card .row:first-of-type { border-top: 0; }

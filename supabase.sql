@@ -306,6 +306,7 @@ begin
   delete from battle_story_likes l using battle_stories s where l.story_id = s.id and s.team = p_team and l.member = p_target;
   delete from battle_chat where team = p_team and sender = p_target;
   delete from battle_member_keys where team = p_team and member = p_target;
+  delete from battle_weights where team = p_team and member = p_target;
 end $$;
 
 revoke all on function public.battle_story_list2(text, text) from public;
@@ -328,3 +329,45 @@ grant execute on function public.battle_admin_get(text) to anon;
 grant execute on function public.battle_admin_claim(text, text, text) to anon;
 grant execute on function public.battle_admin_members(text, text, text) to anon;
 grant execute on function public.battle_admin_kick(text, text, text, text) to anon;
+
+-- ================= v3.11: Gewicht im Battle teilen (Vergleich im Gewichtsverlauf) =================
+create table if not exists public.battle_weights (
+  team text not null,
+  member text not null,
+  day date not null,
+  kg numeric(5,1) not null check (kg between 20 and 400),
+  updated_at timestamptz not null default now(),
+  primary key (team, member, day)
+);
+alter table public.battle_weights enable row level security;
+revoke all on public.battle_weights from anon, authenticated;
+
+-- Eigene Gewichtseinträge hochladen. kg = null löscht den Tag, p_clear löscht vorher alle eigenen.
+create or replace function public.battle_weight_push(p_team text, p_member text, p_key text, p_weights jsonb, p_clear boolean default false)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  perform battle_auth(p_team, p_member, p_key);
+  if jsonb_typeof(p_weights) <> 'array' or jsonb_array_length(p_weights) > 500 then raise exception 'invalid weights'; end if;
+  if p_clear then delete from battle_weights where team = p_team and member = p_member; end if;
+  delete from battle_weights w using jsonb_array_elements(p_weights) e
+   where w.team = p_team and w.member = p_member and w.day = (e->>'day')::date and (e->>'kg') is null;
+  insert into battle_weights (team, member, day, kg, updated_at)
+  select p_team, p_member, (e->>'day')::date, round((e->>'kg')::numeric, 1), now()
+  from jsonb_array_elements(p_weights) e
+  where (e->>'kg') is not null and (e->>'kg')::numeric between 20 and 400
+  on conflict (team, member, day) do update set kg = excluded.kg, updated_at = now();
+end $$;
+
+-- Gewichtsverläufe aller Mitglieder (nur für Mitglieder mit gültigem Geräteschlüssel)
+create or replace function public.battle_weight_pull(p_team text, p_member text, p_key text)
+returns table (member text, day date, kg numeric)
+language plpgsql security definer set search_path = public as $$
+begin
+  perform battle_auth(p_team, p_member, p_key);
+  return query select w.member, w.day, w.kg from battle_weights w where w.team = p_team order by w.member, w.day;
+end $$;
+
+revoke all on function public.battle_weight_push(text, text, text, jsonb, boolean) from public;
+revoke all on function public.battle_weight_pull(text, text, text) from public;
+grant execute on function public.battle_weight_push(text, text, text, jsonb, boolean) to anon;
+grant execute on function public.battle_weight_pull(text, text, text) to anon;
