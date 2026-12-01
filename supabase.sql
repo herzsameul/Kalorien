@@ -453,3 +453,48 @@ grant execute on function public.battle_progress_list(text, text, text) to anon;
 grant execute on function public.battle_progress_image(text, text, text, uuid, boolean) to anon;
 grant execute on function public.battle_progress_update(text, text, text, uuid, date, text) to anon;
 grant execute on function public.battle_progress_delete(text, text, text, uuid) to anon;
+
+-- ================= v3.14: Progress-Update mit zwei Bildern (Vorher + Nachher) =================
+alter table public.battle_progress add column if not exists image2 text;
+alter table public.battle_progress add column if not exists thumb2 text;
+alter table public.battle_progress add column if not exists ratio2 real;
+
+create or replace function public.battle_progress_add2(p_team text, p_member text, p_key text, p_day date, p_caption text,
+  p_ratio real, p_image text, p_thumb text, p_ratio2 real, p_image2 text, p_thumb2 text)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare new_id uuid;
+begin
+  new_id := battle_progress_add(p_team, p_member, p_key, p_day, p_caption, p_ratio, p_image, p_thumb);
+  if p_image2 is not null then
+    if length(p_image2) > 450000 or p_image2 !~ '^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$' then raise exception 'invalid image'; end if;
+    if length(p_thumb2) > 120000 or p_thumb2 !~ '^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$' then raise exception 'invalid image'; end if;
+    update battle_progress set image2 = p_image2, thumb2 = p_thumb2, ratio2 = least(greatest(coalesce(p_ratio2, 0.75), 0.2), 5) where id = new_id;
+  end if;
+  return new_id;
+end $$;
+
+create or replace function public.battle_progress_list2(p_team text, p_member text, p_key text)
+returns table (id uuid, member text, day date, caption text, ratio real, ratio2 real, created_at timestamptz, updated_at timestamptz)
+language plpgsql security definer set search_path = public as $$
+begin
+  perform battle_auth(p_team, p_member, p_key);
+  return query select g.id, g.member, g.day, g.caption, g.ratio, case when g.image2 is null then null else g.ratio2 end, g.created_at, g.updated_at
+    from battle_progress g where g.team = p_team order by g.day desc, g.created_at desc;
+end $$;
+
+-- p_second = true liefert das zweite Bild (Nachher)
+create or replace function public.battle_progress_image2(p_team text, p_member text, p_key text, p_id uuid, p_full boolean, p_second boolean)
+returns text language plpgsql security definer set search_path = public as $$
+begin
+  perform battle_auth(p_team, p_member, p_key);
+  return (select case when p_second then (case when p_full then g.image2 else g.thumb2 end)
+                      else (case when p_full then g.image else g.thumb end) end
+          from battle_progress g where g.team = p_team and g.id = p_id);
+end $$;
+
+revoke all on function public.battle_progress_add2(text, text, text, date, text, real, text, text, real, text, text) from public;
+revoke all on function public.battle_progress_list2(text, text, text) from public;
+revoke all on function public.battle_progress_image2(text, text, text, uuid, boolean, boolean) from public;
+grant execute on function public.battle_progress_add2(text, text, text, date, text, real, text, text, real, text, text) to anon;
+grant execute on function public.battle_progress_list2(text, text, text) to anon;
+grant execute on function public.battle_progress_image2(text, text, text, uuid, boolean, boolean) to anon;

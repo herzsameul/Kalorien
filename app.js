@@ -3,7 +3,7 @@ import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { parseMeal } from './voice.js';
 
 /* ================= Grundlagen ================= */
-const APP_VERSION = '3.13.0';
+const APP_VERSION = '3.14.0';
 const MEALS = [
   { id: 'breakfast', label: 'Frühstück', short: 'Frühstück' },
   { id: 'lunch', label: 'Mittagessen', short: 'Mittag' },
@@ -1426,14 +1426,17 @@ const imgCache = (() => {
 })();
 const pgMem = new Map();          // "id|t" / "id|f" → data-URL (im Speicher)
 const pgLoading = new Map();
-function pgImage(id, full = false) {
-  const key = id + (full ? '|f' : '|t');
+// ref = "<id>" (erstes Bild) oder "<id>~2" (zweites Bild = Nachher)
+function pgImage(ref, full = false) {
+  const key = ref + (full ? '|f' : '|t');
+  const [id, second] = [ref.replace(/~2$/, ''), ref.endsWith('~2')];
   if (pgMem.has(key)) return Promise.resolve(pgMem.get(key));
   if (pgLoading.has(key)) return pgLoading.get(key);
   const p = (async () => {
     let src = full ? null : await imgCache.get(key);
     if (!src) {
-      src = safeImg(await rpc('battle_progress_image', { ...authArgs(), p_id: id, p_full: full }));
+      src = safeImg(second ? await rpc('battle_progress_image2', { ...authArgs(), p_id: id, p_full: full, p_second: true })
+        : await rpc('battle_progress_image', { ...authArgs(), p_id: id, p_full: full }));
       if (src && !full) imgCache.set(key, src);
     }
     if (src) pgMem.set(key, src);
@@ -1445,8 +1448,10 @@ function pgImage(id, full = false) {
 async function pullProgress() {
   if (!battle.key) return false;
   try {
-    const rows = (await rpc('battle_progress_list', authArgs())) || [];
-    const next = rows.map(r => ({ id: r.id, member: r.member, day: String(r.day).slice(0, 10), caption: r.caption || '', ratio: +r.ratio || 0.75, created_at: r.created_at }));
+    let rows;
+    try { rows = await rpc('battle_progress_list2', authArgs()); battle.pg2 = true; }
+    catch (e) { if (/kicked/i.test(e.message)) throw e; rows = await rpc('battle_progress_list', authArgs()); battle.pg2 = false; }   // altes SQL: nur ein Bild
+    const next = (rows || []).map(r => ({ id: r.id, member: r.member, day: String(r.day).slice(0, 10), caption: r.caption || '', ratio: +r.ratio || 0.75, ...(r.ratio2 ? { ratio2: +r.ratio2 } : {}), created_at: r.created_at }));
     const changed = JSON.stringify(next) !== JSON.stringify(battle.progress || []) || battle.pgSetup === false;
     battle.progress = next; battle.pgSetup = true;
     return changed;
@@ -1481,12 +1486,17 @@ function viewProgress(players) {
   return top + filter + `<div class="pg-timeline">${list.map((g, i) => {
     const p = byId.get(g.member);
     const src = pgMem.get(g.id + '|t');
+    const one = (ref, tag) => { const s2 = pgMem.get(ref + '|t');
+      return `<button class="pg-img ${s2 ? 'loaded' : ''}" data-action="pg-open" data-id="${ref}" aria-label="${tag} groß anzeigen"><span class="pg-tag">${tag}</span>
+        <img ${s2 ? `src="${s2}"` : ''} data-pg-thumb="${ref}" alt="" decoding="async"></button>`; };
+    const media = g.ratio2 ? `<div class="pg-pair">${one(g.id, 'Vorher')}${one(g.id + '~2', 'Nachher')}</div>`
+      : `<button class="pg-img ${src ? 'loaded' : ''}" data-action="pg-open" data-id="${g.id}" style="aspect-ratio:${g.ratio}" aria-label="Bild groß anzeigen">
+        <img ${src ? `src="${src}"` : ''} data-pg-thumb="${g.id}" alt="" decoding="async">
+      </button>`;
     return `<article class="card pg-item" style="--i:${Math.min(i, 6)}">
       <header class="pg-head">${avatar(p, 'sm')}<div class="pg-who"><b>${esc(p.name)}${p.me ? ' <span class="you">du</span>' : ''}</b><small>${longDate(g.day)}</small></div>
         ${p.me ? `<button class="icon-btn pg-more" data-action="pg-edit" data-id="${g.id}" aria-label="Bearbeiten">${PI.pen}</button>` : ''}</header>
-      <button class="pg-img ${src ? 'loaded' : ''}" data-action="pg-open" data-id="${g.id}" style="aspect-ratio:${g.ratio}" aria-label="Bild groß anzeigen">
-        <img ${src ? `src="${src}"` : ''} data-pg-thumb="${g.id}" alt="" decoding="async">
-      </button>
+      ${media}
       ${g.caption ? `<p class="pg-cap">${esc(g.caption)}</p>` : ''}
     </article>`;
   }).join('')}</div>`;
@@ -1495,7 +1505,7 @@ function viewProgress(players) {
 const pgObserver = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => {
   if (!e.isIntersecting) return;
   pgObserver.unobserve(e.target); loadThumb(e.target);
-}), { rootMargin: '600px 0px' }) : null;
+}), { root: document.getElementById('view'), rootMargin: '800px 0px' }) : null;   // #view ist der scrollende Bereich
 function loadThumb(img) {
   pgImage(img.dataset.pgThumb).then(src => {
     if (!src || !img.isConnected) return;
@@ -1520,28 +1530,34 @@ async function shrinkPhoto(file, max, maxLen, q0 = 0.8) {
   return { url, ratio: +(bmp.width / bmp.height).toFixed(3) };
 }
 
-// Popup: neues Update posten oder eigenes bearbeiten
+// Popup: neues Update posten (Vorher + Nachher, ein Bild reicht auch) oder eigenes bearbeiten
 function openProgressSheet(edit = null) {
   if (!battle.team) { toast('Starte zuerst ein Battle'); return; }
-  let photo = null;   // { image, thumb, ratio }
+  const photos = [null, null];   // je { image, thumb, ratio }
   const g = edit && battle.progress.find(x => x.id === edit);
+  const two = !g && battle.pg2 !== false;
+  const slot = (i, tag) => `<div class="pg-slot" data-slot="${i}">
+      <span class="pg-tag">${tag}</span>
+      <img class="pg-sprev" alt="" hidden>
+      <div class="pg-sbtns">
+        <label class="pg-srcbtn sm" for="pg-cam-${i}"><span>📷</span>Kamera</label>
+        <label class="pg-srcbtn sm" for="pg-gal-${i}"><span>🖼️</span>Galerie</label>
+      </div>
+      <button type="button" class="pg-sx" data-clear="${i}" aria-label="${tag}-Bild entfernen" hidden>${ICON.close}</button>
+      <div class="pg-busy" hidden><span class="spinner"></span></div>
+      <input type="file" id="pg-cam-${i}" data-file="${i}" accept="image/*" capture="environment" hidden>
+      <input type="file" id="pg-gal-${i}" data-file="${i}" accept="image/*" hidden>
+    </div>`;
+  const editMedia = g ? (g.ratio2 ? `<div class="pg-slots">${[[g.id, 'Vorher'], [g.id + '~2', 'Nachher']].map(([r, t]) => `<div class="pg-slot has"><span class="pg-tag">${t}</span><img class="pg-sprev" data-ref="${r}" src="${pgMem.get(r + '|t') || ''}" alt=""></div>`).join('')}</div>`
+    : `<div class="pg-pick has" style="aspect-ratio:${g.ratio}"><img class="pg-sprev" data-ref="${g.id}" src="${pgMem.get(g.id + '|t') || ''}" alt="Vorschau"></div>`) : '';
   const sheet = openSheet(`
     <div class="sheet-top">
       <div class="grow"><h2>${g ? 'Update bearbeiten' : 'Progress-Update'}</h2>${datePickerBtn('pg')}</div>
       <button class="icon-btn" data-action="close-sheet" aria-label="Schließen">${ICON.close}</button>
     </div>
     ${datePickerPanel('pg')}
-    <div class="pg-pick ${g ? 'has' : ''}" id="pg-pick" style="${g ? `aspect-ratio:${g.ratio}` : ''}">
-      ${g ? `<img id="pg-prev" src="${pgMem.get(g.id + '|t') || ''}" alt="Vorschau">` : `<img id="pg-prev" alt="Vorschau" hidden>
-      <div class="pg-src" id="pg-src">
-        <label class="pg-srcbtn" for="pg-cam"><span>📷</span>Kamera</label>
-        <label class="pg-srcbtn" for="pg-gal"><span>🖼️</span>Galerie</label>
-      </div>
-      <button type="button" class="pg-change" id="pg-change" hidden>Anderes Bild</button>`}
-      <div class="pg-busy" id="pg-busy" hidden><span class="spinner"></span></div>
-    </div>
-    <input type="file" id="pg-cam" accept="image/*" capture="environment" hidden>
-    <input type="file" id="pg-gal" accept="image/*" hidden>
+    ${g ? editMedia : two ? `<div class="pg-slots">${slot(0, 'Vorher')}${slot(1, 'Nachher')}</div>
+      <p class="pg-slothint">Zwei Bilder = Vorher/Nachher-Post. Ein Bild reicht auch.</p>` : `<div class="pg-slots one">${slot(0, 'Bild')}</div>`}
     <label class="pg-text">
       <textarea id="pg-cap" maxlength="200" rows="2" placeholder="Kurze Beschreibung (optional) – z. B. „Woche 6, +2 kg 💪“">${g ? esc(g.caption) : ''}</textarea>
       <small class="num" id="pg-count">${g ? g.caption.length : 0}/200</small>
@@ -1552,29 +1568,31 @@ function openProgressSheet(edit = null) {
       <button class="btn primary" id="pg-save" ${g ? '' : 'disabled'}>Speichern</button>
     </div>`);
   const dp = mountDatePicker(sheet, 'pg', { date: g ? g.day : todayKey(), has: k => (battle.progress || []).some(x => x.member === battle.member && x.day === k) });
-  const prev = sheet.querySelector('#pg-prev'), save = sheet.querySelector('#pg-save'), cap = sheet.querySelector('#pg-cap');
-  if (g && !prev.getAttribute('src')) pgImage(g.id).then(src => { if (src) prev.src = src; });
+  const save = sheet.querySelector('#pg-save'), cap = sheet.querySelector('#pg-cap');
+  sheet.querySelectorAll('img[data-ref]').forEach(img => { if (!img.getAttribute('src')) pgImage(img.dataset.ref).then(src => { if (src) img.src = src; }); });
   cap.addEventListener('input', () => { sheet.querySelector('#pg-count').textContent = `${cap.value.length}/200`; });
   cap.addEventListener('focus', () => dp.toggle(false));
-  const onFile = async e => {
+  const showSlot = i => {
+    const el = sheet.querySelector(`.pg-slot[data-slot="${i}"]`), ph = photos[i];
+    el.classList.toggle('has', !!ph);
+    const img = el.querySelector('.pg-sprev'); img.hidden = !ph; if (ph) img.src = ph.thumb;
+    el.querySelector('.pg-sbtns').hidden = !!ph; el.querySelector('.pg-sx').hidden = !ph;
+    save.disabled = !photos.some(Boolean);
+  };
+  sheet.addEventListener('change', async e => {
+    const i = e.target.dataset?.file; if (i == null) return;
     const f = e.target.files?.[0]; e.target.value = '';
     if (!f) return;
-    const busy = sheet.querySelector('#pg-busy'); busy.hidden = false;
+    const busy = sheet.querySelector(`.pg-slot[data-slot="${i}"] .pg-busy`); busy.hidden = false;
     try {
       const big = await shrinkPhoto(f, 1080, 300000, 0.8);
       const small = await shrinkPhoto(f, 600, 70000, 0.72);
-      photo = { image: big.url, thumb: small.url, ratio: big.ratio };
-      prev.src = small.url; prev.hidden = false;
-      const pick = sheet.querySelector('#pg-pick');
-      pick.classList.add('has'); pick.style.aspectRatio = big.ratio;
-      sheet.querySelector('#pg-src').hidden = true; sheet.querySelector('#pg-change').hidden = false;
-      save.disabled = false; Sound.add();
+      photos[i] = { image: big.url, thumb: small.url, ratio: big.ratio };
+      showSlot(i); Sound.add();
     } catch { toast('Bild konnte nicht geladen werden'); }
     busy.hidden = true;
-  };
-  sheet.querySelector('#pg-cam').addEventListener('change', onFile);
-  sheet.querySelector('#pg-gal').addEventListener('change', onFile);
-  sheet.querySelector('#pg-change')?.addEventListener('click', () => sheet.querySelector('#pg-gal').click());
+  });
+  sheet.addEventListener('click', e => { const c = e.target.closest('[data-clear]'); if (c) { photos[c.dataset.clear] = null; showSlot(c.dataset.clear); Sound.del(); } });
   save.addEventListener('click', async () => {
     const caption = cap.value.trim().slice(0, 200);
     save.disabled = true; save.textContent = 'Wird gespeichert …';
@@ -1583,10 +1601,13 @@ function openProgressSheet(edit = null) {
         await rpc('battle_progress_update', { ...authArgs(), p_id: g.id, p_day: dp.date, p_caption: caption });
         Object.assign(g, { day: dp.date, caption });
       } else {
-        if (!photo) return;
-        const id = await rpc('battle_progress_add', { ...authArgs(), p_day: dp.date, p_caption: caption, p_ratio: photo.ratio, p_image: photo.image, p_thumb: photo.thumb });
-        pgMem.set(id + '|t', photo.thumb); pgMem.set(id + '|f', photo.image); imgCache.set(id + '|t', photo.thumb);
-        (battle.progress ||= []).push({ id, member: battle.member, day: dp.date, caption, ratio: photo.ratio, created_at: new Date().toISOString() });
+        const list = photos.filter(Boolean);   // nur Nachher gewählt → zählt als einzelnes Bild
+        if (!list.length) return;
+        const [a, b] = list;
+        const id = b ? await rpc('battle_progress_add2', { ...authArgs(), p_day: dp.date, p_caption: caption, p_ratio: a.ratio, p_image: a.image, p_thumb: a.thumb, p_ratio2: b.ratio, p_image2: b.image, p_thumb2: b.thumb })
+          : await rpc('battle_progress_add', { ...authArgs(), p_day: dp.date, p_caption: caption, p_ratio: a.ratio, p_image: a.image, p_thumb: a.thumb });
+        list.forEach((ph, i) => { const r = id + (i ? '~2' : ''); pgMem.set(r + '|t', ph.thumb); pgMem.set(r + '|f', ph.image); imgCache.set(r + '|t', ph.thumb); });
+        (battle.progress ||= []).push({ id, member: battle.member, day: dp.date, caption, ratio: a.ratio, ...(b ? { ratio2: b.ratio } : {}), created_at: new Date().toISOString() });
         state.pgFilter = '';
       }
       saveBattle(); closeSheet(); render(); flashSuccess(g ? 'Aktualisiert' : 'Gepostet');
@@ -1596,12 +1617,12 @@ function openProgressSheet(edit = null) {
     }
   });
   sheet.querySelector('#pg-del')?.addEventListener('click', () => {
-    askConfirm('Update löschen?', 'Das Bild wird für alle im Battle entfernt. Das kann nicht rückgängig gemacht werden.', 'Löschen').then(async ok => {
+    askConfirm('Update löschen?', 'Das Update wird für alle im Battle entfernt. Das kann nicht rückgängig gemacht werden.', 'Löschen').then(async ok => {
       if (!ok) return;
       try {
         await rpc('battle_progress_delete', { ...authArgs(), p_id: g.id });
         battle.progress = battle.progress.filter(x => x.id !== g.id);
-        imgCache.del(g.id + '|t'); pgMem.delete(g.id + '|t'); pgMem.delete(g.id + '|f');
+        [g.id, g.id + '~2'].forEach(r => { imgCache.del(r + '|t'); pgMem.delete(r + '|t'); pgMem.delete(r + '|f'); });
         saveBattle(); render(); Sound.del(); toast('Update gelöscht');
       } catch { toast('Löschen fehlgeschlagen'); }
     });
@@ -1609,20 +1630,31 @@ function openProgressSheet(edit = null) {
 }
 
 // Vollbild: Pinch-/Doppeltipp-Zoom nur hier, nach unten wischen oder X schließt
-function openPhotoFull(id) {
+function openPhotoFull(ref) {
+  const id = ref.replace(/~2$/, '');
   const g = (battle.progress || []).find(x => x.id === id); if (!g) return;
   const p = battleData().find(x => x.id === g.member) || { name: '?' };
   const el = document.createElement('div');
   el.className = 'pg-full';
   el.innerHTML = `<div class="pgf-top"><div class="pgf-who">${avatar(p, 'sm')}<div><b>${esc(p.name)}</b><small>${longDate(g.day)}</small></div></div>
       <button class="pgf-x" aria-label="Schließen">${ICON.close}</button></div>
-    <div class="pgf-stage"><img src="${pgMem.get(id + '|t') || ''}" alt="" draggable="false"></div>
+    <div class="pgf-stage"><img src="${pgMem.get(ref + '|f') || pgMem.get(ref + '|t') || ''}" alt="" draggable="false"></div>
+    ${g.ratio2 ? `<div class="pgf-switch">${[[id, 'Vorher'], [id + '~2', 'Nachher']].map(([r, t]) => `<button class="${r === ref ? 'on' : ''}" data-ref="${r}">${t}</button>`).join('')}</div>` : ''}
     ${g.caption ? `<p class="pgf-cap">${esc(g.caption)}</p>` : ''}`;
   document.body.appendChild(el);
   requestAnimationFrame(() => el.classList.add('show'));
   const img = el.querySelector('img'), stage = el.querySelector('.pgf-stage');
-  pgImage(id, true).then(src => { if (src && img.isConnected) img.src = src; }).catch(() => {});
+  const loadFull = r => pgImage(r, true).then(src => { if (src && img.isConnected && img.dataset.ref === r) img.src = src; }).catch(() => {});
+  img.dataset.ref = ref; loadFull(ref);
   let s = 1, tx = 0, ty = 0, drag = 0;
+  el.querySelector('.pgf-switch')?.addEventListener('click', e => {
+    const b = e.target.closest('[data-ref]'); if (!b || b.classList.contains('on')) return;
+    el.querySelectorAll('.pgf-switch button').forEach(x => x.classList.toggle('on', x === b));
+    const r = b.dataset.ref; img.dataset.ref = r;
+    img.src = pgMem.get(r + '|f') || pgMem.get(r + '|t') || '';
+    s = 1; tx = ty = 0; apply(false); img.style.animation = 'none'; void img.offsetWidth; img.style.animation = 'fadeIn .25s';
+    Sound.tap(); loadFull(r);
+  });
   const pts = new Map(); let start = null, lastTap = 0;
   const apply = (anim) => {
     img.style.transition = anim ? 'transform .25s var(--ease)' : 'none';
