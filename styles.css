@@ -340,8 +340,35 @@ svg { display: block; }
 .w-entry .big-field { flex: 1; min-width: 0; background: radial-gradient(90% 90% at 50% 0%, rgba(48,209,88,.14), transparent 70%), var(--card-2); }
 .w-cmp { text-align: center; margin: 10px 0 0; font-size: 14px; font-weight: 600; color: var(--text-2); min-height: 20px; }
 .w-cmp small { color: var(--text-3); font-weight: 500; }
-.w-date { margin-top: 14px; }
-.w-date input { font-size: 16px; }
+/* Datum + Mini-Kalender */
+.w-datebtn { display: inline-flex; align-items: center; gap: 7px; margin-top: 8px; height: 36px; padding: 0 12px 0 10px; border-radius: 99px; background: var(--card-2); color: var(--text); font-size: 15px; transition: transform .15s var(--spring), background .2s; }
+.w-datebtn:active { transform: scale(.96); }
+.w-datebtn.open { background: var(--orange-soft); color: var(--orange); }
+.w-cal-ic { font-size: 15px; }
+.w-chev svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; transform: rotate(90deg); transition: transform .3s var(--spring); display: block; }
+.w-datebtn.open .w-chev svg { transform: rotate(-90deg); }
+.w-calwrap { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .35s var(--ease), opacity .25s, margin .35s var(--ease); margin-bottom: 0; }
+.w-calwrap.open { grid-template-rows: 1fr; opacity: 1; margin-bottom: 14px; }
+.w-calinner { overflow: hidden; min-height: 0; }
+.w-calwrap:not(.open) .w-calinner { visibility: hidden; transition: visibility 0s .35s; }
+.w-cal { background: var(--card-2); border-radius: 18px; padding: 10px 10px 8px; }
+.w-calhead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.w-calhead b { font-size: 16px; font-weight: 700; }
+.w-calhead .icon-btn.sm { width: 40px; height: 40px; background: transparent; }
+.w-calhead .icon-btn[disabled] { opacity: .25; }
+.w-week, .w-days { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; }
+.w-week span { font-size: 11px; color: var(--text-3); font-weight: 600; padding: 4px 0; }
+.w-days.from-l { animation: calL .3s var(--ease); } .w-days.from-r { animation: calR .3s var(--ease); }
+@keyframes calL { from { opacity: 0; transform: translate3d(-24px, 0, 0); } }
+@keyframes calR { from { opacity: 0; transform: translate3d(24px, 0, 0); } }
+.w-day { position: relative; height: 40px; margin: 1px auto; width: 40px; border-radius: 50%; font-size: 15px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; transition: background .2s, transform .15s var(--spring); }
+.w-day:active:not([disabled]) { transform: scale(.88); }
+.w-day[disabled] { color: var(--text-3); opacity: .45; }
+.w-day.today { color: var(--orange); }
+.w-day.has::after { content: ''; position: absolute; left: 50%; bottom: 4px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: var(--green); }
+.w-day.sel { background: var(--orange); color: var(--orange-ink); font-weight: 800; animation: pop .3s var(--spring); }
+.w-day.sel.has::after { background: var(--orange-ink); }
+.w-update { margin: 12px 0 0; text-align: center; font-size: 13px; font-weight: 600; color: var(--orange); background: var(--orange-soft); border-radius: 12px; padding: 8px 10px; animation: fadeIn .25s; }
 .past-link { display: block; margin: 2px 4px 14px; }
 .view:has(.fab) { padding-bottom: 100px; }
 .list-card .row:first-of-type { border-top: 0; }

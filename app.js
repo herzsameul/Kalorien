@@ -3,7 +3,7 @@ import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { parseMeal } from './voice.js';
 
 /* ================= Grundlagen ================= */
-const APP_VERSION = '3.11.0';
+const APP_VERSION = '3.12.0';
 const MEALS = [
   { id: 'breakfast', label: 'Frühstück', short: 'Frühstück' },
   { id: 'lunch', label: 'Mittagessen', short: 'Mittag' },
@@ -1262,44 +1262,104 @@ function weightPointer(e) {
 document.addEventListener('pointerdown', weightPointer);
 document.addEventListener('pointermove', e => { if (e.buttons || e.pointerType === 'mouse') { if (e.target.closest?.('#w-chart')) weightPointer(e); } });
 
-// „Gewicht eintragen“: Fenster mit großem Zahlenfeld und Schnellknöpfen
+// „Gewicht eintragen“: Datum wählbar (Mini-Kalender), großes Zahlenfeld, Schnellknöpfe
 function openWeightSheet({ key = null, past = false } = {}) {
-  const all = sortedWeights();
-  const editing = key && weights[key] != null;
-  const lastE = all[all.length - 1];
-  const start = editing ? weights[key] : (lastE ? lastE[1] : 75);
+  const today = todayKey();
+  let date = key && weights[key] != null ? key : past ? shiftKey(today, -1) : today;
+  let calMonth = date.slice(0, 7);   // 'YYYY-MM'
+  const prevBefore = d => sortedWeights().filter(([k]) => k < d).pop();
+  const startFor = d => weights[d] ?? prevBefore(d)?.[1] ?? sortedWeights().find(([k]) => k > d)?.[1] ?? 75;
+  const dateText = d => (d === today ? 'Heute, ' : d === shiftKey(today, -1) ? 'Gestern, ' : keyToDate(d).toLocaleDateString('de-DE', { weekday: 'short' }) + ', ')
+    + keyToDate(d).toLocaleDateString('de-DE', { day: 'numeric', month: 'short', ...(d.slice(0, 4) !== today.slice(0, 4) ? { year: 'numeric' } : {}) });
   const sheet = openSheet(`
     <div class="sheet-top">
-      <div class="grow"><h2>${editing ? 'Gewicht bearbeiten' : past ? 'Vergangenes Gewicht' : 'Gewicht eintragen'}</h2>
-        <small>${editing ? dayLabel(key) : past ? 'Datum unten wählen' : 'Heute · am besten morgens'}</small></div>
+      <div class="grow"><h2>${key ? 'Gewicht bearbeiten' : 'Gewicht eintragen'}</h2>
+        <button class="w-datebtn" id="kg-datebtn" aria-expanded="false"><span class="w-cal-ic">📅</span><b id="kg-datetext"></b><span class="w-chev">${ICON.right}</span></button></div>
       <button class="icon-btn" data-action="close-sheet" aria-label="Schließen">${ICON.close}</button>
     </div>
+    <div class="w-calwrap" id="kg-calwrap"><div class="w-calinner"><div class="w-cal" id="kg-cal"></div></div></div>
     <div class="w-entry">
       <button class="round-btn" data-wstep="-0.1" aria-label="0,1 kg weniger">${ICON.minus}</button>
-      <label class="big-field"><input id="kg" type="text" inputmode="decimal" value="${fmtKg(start)}" aria-label="Gewicht in kg"><span>kg</span></label>
+      <label class="big-field"><input id="kg" type="text" inputmode="decimal" aria-label="Gewicht in kg"><span>kg</span></label>
       <button class="round-btn" data-wstep="0.1" aria-label="0,1 kg mehr">${ICON.plus}</button>
     </div>
-    <p class="w-cmp num" id="kg-cmp">${lastE && !editing ? `Letzter Eintrag: ${fmtKg(lastE[1])} kg (${dayLabel(lastE[0])})` : '&nbsp;'}</p>
+    <p class="w-cmp num" id="kg-cmp">&nbsp;</p>
     <div class="quick">
       ${[-1, -0.5, 0.5, 1].map(d => `<button class="pill" data-wstep="${d}">${d > 0 ? '+' : '−'}${fmtKg2(Math.abs(d))}</button>`).join('')}
     </div>
-    ${past && !editing ? `<label class="field-row w-date"><span class="muted">Datum</span><input type="date" id="kg-date" value="${shiftKey(todayKey(), -1)}" max="${todayKey()}"></label>` : ''}
-    ${editing ? `<button class="link danger-link" id="kg-del">Eintrag löschen</button>` : ''}
+    <p class="w-update" id="kg-update" hidden></p>
+    <button class="link danger-link" id="kg-del" hidden>Eintrag löschen</button>
     <div class="actions two-eq">
       <button class="btn" data-action="close-sheet">Abbrechen</button>
       <button class="btn primary" id="kg-save">Speichern</button>
     </div>`);
   const input = sheet.querySelector('#kg'), cmp = sheet.querySelector('#kg-cmp');
+  const wrap = sheet.querySelector('#kg-calwrap'), cal = sheet.querySelector('#kg-cal'), dbtn = sheet.querySelector('#kg-datebtn');
   let before = '';
+
+  // Vergleich mit dem letzten Eintrag VOR dem gewählten Tag
   const showCmp = () => {
-    if (!lastE || editing) return;
+    const ref = prevBefore(date);
     const v = parseNum(input.value.trim() || before);
-    if (!(v > 0)) return;
-    const d = v - lastE[1];
-    cmp.innerHTML = `${signed(d)} kg zum letzten Eintrag <small>(${fmtKg(lastE[1])} kg)</small>`;
+    if (!ref || !(v > 0)) { cmp.innerHTML = '&nbsp;'; cmp.className = 'w-cmp num'; return; }
+    const d = v - ref[1];
+    cmp.innerHTML = `${signed(d)} kg zum Eintrag davor <small>(${fmtKg(ref[1])} kg, ${shortDate(ref[0])})</small>`;
     cmp.className = 'w-cmp num ' + wTone(d);
   };
-  input.addEventListener('focus', () => { before = input.value; input.placeholder = before; input.value = ''; });
+  // Datum übernehmen: Zahlenfeld, Hinweis, Löschen-Knopf anpassen
+  const setDate = d => {
+    date = d;
+    sheet.querySelector('#kg-datetext').textContent = dateText(d);
+    input.value = fmtKg(startFor(d)); before = input.value;
+    const exists = weights[d] != null;
+    const up = sheet.querySelector('#kg-update');
+    up.hidden = !exists;
+    up.textContent = exists ? (d === today ? 'Eintrag von heute wird aktualisiert' : `Eintrag vom ${shortDate(d)} wird aktualisiert`) : '';
+    sheet.querySelector('#kg-del').hidden = !exists;
+    input.classList.remove('bump'); void input.offsetWidth; input.classList.add('bump');
+    showCmp();
+  };
+  // Mini-Kalender (Monatsansicht, Montag zuerst)
+  const drawCal = () => {
+    const [y, m] = calMonth.split('-').map(Number);
+    const first = new Date(y, m - 1, 1), days = new Date(y, m, 0).getDate();
+    const lead = (first.getDay() + 6) % 7;
+    const cells = [];
+    for (let i = 0; i < lead; i++) cells.push('<span></span>');
+    for (let d = 1; d <= days; d++) {
+      const k = `${calMonth}-${String(d).padStart(2, '0')}`;
+      const fut = k > today;
+      cells.push(`<button class="w-day ${k === date ? 'sel' : ''} ${k === today ? 'today' : ''} ${weights[k] != null ? 'has' : ''}" data-day="${k}" ${fut ? 'disabled' : ''}>${d}</button>`);
+    }
+    const canNext = calMonth < today.slice(0, 7);
+    cal.innerHTML = `<div class="w-calhead">
+        <button class="icon-btn sm" data-cal="-1" aria-label="Vorheriger Monat">${ICON.left}</button>
+        <b>${first.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })}</b>
+        <button class="icon-btn sm" data-cal="1" aria-label="Nächster Monat" ${canNext ? '' : 'disabled'}>${ICON.right}</button>
+      </div>
+      <div class="w-week">${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map(w => `<span>${w}</span>`).join('')}</div>
+      <div class="w-days">${cells.join('')}</div>`;
+  };
+  const toggleCal = open => {
+    open ??= !wrap.classList.contains('open');
+    if (open) { calMonth = date.slice(0, 7); drawCal(); }
+    wrap.classList.toggle('open', open); dbtn.setAttribute('aria-expanded', open); dbtn.classList.toggle('open', open);
+  };
+  dbtn.addEventListener('click', () => { Sound.tap(); toggleCal(); });
+  cal.addEventListener('click', e => {
+    const nav = e.target.closest('[data-cal]');
+    if (nav && !nav.disabled) {
+      const [y, m] = calMonth.split('-').map(Number), n = new Date(y, m - 1 + +nav.dataset.cal, 1);
+      calMonth = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}`;
+      Sound.tap(); drawCal();
+      cal.querySelector('.w-days').classList.add(+nav.dataset.cal < 0 ? 'from-l' : 'from-r');
+      return;
+    }
+    const day = e.target.closest('[data-day]');
+    if (day && !day.disabled) { Sound.step(); setDate(day.dataset.day); drawCal(); setTimeout(() => toggleCal(false), 140); }
+  });
+
+  input.addEventListener('focus', () => { before = input.value; input.placeholder = before; input.value = ''; toggleCal(false); });
   input.addEventListener('blur', () => { if (!input.value.trim()) input.value = before; showCmp(); });
   input.addEventListener('input', showCmp);
   sheet.addEventListener('click', e => {
@@ -1314,16 +1374,18 @@ function openWeightSheet({ key = null, past = false } = {}) {
   });
   sheet.querySelector('#kg-save').addEventListener('click', () => {
     const v = parseNum(input.value.trim() || before);
-    const k = editing ? key : (sheet.querySelector('#kg-date')?.value || todayKey());
     if (!(v >= 20 && v <= 400)) { toast('Bitte ein gültiges Gewicht eingeben'); return; }
-    if (k > todayKey()) { toast('Datum liegt in der Zukunft'); return; }
-    weights[k] = Math.round(v * 10) / 10; saveWeights(); weightChanged(k);
-    closeSheet(); render(); flashSuccess();
+    if (date > todayKey()) { toast('Datum liegt in der Zukunft'); return; }
+    const k = date, existed = weights[k] != null;
+    weights[k] = Math.round(v * 10) / 10; saveWeights(); weightChanged(k);   // ein Eintrag pro Tag: überschreibt
+    closeSheet(); render(); flashSuccess(existed ? 'Aktualisiert' : k === today ? 'Gespeichert' : 'Nachgetragen');
   });
-  sheet.querySelector('#kg-del')?.addEventListener('click', () => {
-    const old = weights[key]; delete weights[key]; saveWeights(); weightChanged(key); closeSheet(); render();
-    toast('Eintrag gelöscht', 'Rückgängig', () => { weights[key] = old; saveWeights(); weightChanged(key); render(); });
+  sheet.querySelector('#kg-del').addEventListener('click', () => {
+    const k = date, old = weights[k]; delete weights[k]; saveWeights(); weightChanged(k); closeSheet(); render();
+    toast('Eintrag gelöscht', 'Rückgängig', () => { weights[k] = old; saveWeights(); weightChanged(k); render(); });
   });
+  setDate(date);
+  if (past) toggleCal(true);
 }
 
 /* ---------- Stories (Essensbilder, 24 Stunden sichtbar) ---------- */
