@@ -1,9 +1,9 @@
 import { FOODS } from './foods.js';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-import { parseMeal } from './voice.js';
+import { parseMeal, gramsFor } from './voice.js';
 
 /* ================= Grundlagen ================= */
-const APP_VERSION = '3.15.0';
+const APP_VERSION = '3.16.0';
 const MEALS = [
   { id: 'breakfast', label: 'Frühstück', short: 'Frühstück' },
   { id: 'lunch', label: 'Mittagessen', short: 'Mittag' },
@@ -98,6 +98,12 @@ const nativePlugin = name => (NATIVE ? CAP?.Plugins?.[name] : null);
 const IS_IOS_WEBAPP = !NATIVE && (/iP(hone|od|ad)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
   && (navigator.standalone || matchMedia('(display-mode: standalone)').matches);
 // Erlaubnis-Status abfragen, ohne zu fragen (wo der Browser es unterstützt)
+// Merkt, dass Kamera/Mikrofon einmal erlaubt wurden (Teil der Einstellungen → wird im Konto gesichert)
+function rememberPerm(name) {
+  if (settings.perm?.[name] === 'granted') return;
+  settings.perm = { ...(settings.perm || {}), [name]: 'granted' }; saveSettings();
+}
+const permGranted = name => settings.perm?.[name] === 'granted';
 async function permState(name) {
   try { return (await navigator.permissions.query({ name })).state; } catch { return 'unknown'; }
 }
@@ -129,6 +135,8 @@ const Sound = (() => {
     del: () => tone(360, 0.14, { slide: 0.5, vol: 0.07 }),
     win: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, i > 3 ? 0.3 : 0.16, { at: i * 0.11, type: 'triangle', vol: 0.1 })),
   };
+  // App im Hintergrund: Audio-Kanal komplett schließen (wird beim nächsten Ton neu geöffnet)
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && ctx) { try { ctx.close(); } catch {} ctx = null; } });
   return new Proxy({}, { get: (_, k) => () => { if (settings.sound === false) return; try { fx[k]?.(); } catch {} } });
 })();
 
@@ -203,6 +211,7 @@ function moveTabIndicator() {
 }
 
 function go(view, opts = {}) {
+  stopVoiceNow(); releaseCamera();   // beim Seitenwechsel Mikrofon/Kamera sofort aus
   state.view = view; Object.assign(state, opts); render(); $('#view').scrollTop = 0;
   if (view === 'battle') pullBattle();
   if (view === 'weight') syncWeights().then(ch => { if (ch && state.view === 'weight') render(); });
@@ -387,12 +396,12 @@ function lev1(a, b) { // höchstens ein Tippfehler?
   }
   return d + (a.length - i) + (b.length - j) <= 1;
 }
-function searchLocal(q, { fuzzy = true } = {}) {
+function searchLocal(q, { fuzzy = true, pool = null } = {}) {
   const words = norm(q).replace(/-/g, ' ').split(/\s+/).filter(Boolean);
   if (!words.length) return [];
   const qc = compact(norm(q));
   const exact = [], loose = [];
-  for (const f of [...Object.values(products), ...FOODS]) {
+  for (const f of pool || [...Object.values(products), ...FOODS]) {
     const hay = norm(`${f.name} ${f.brand || ''} ${f.keywords || ''}`).replace(/-/g, ' ');
     const hc = compact(hay);
     const toks = hay.split(/\s+/);
@@ -2605,141 +2614,184 @@ function openCustomSheet({ barcode = '', name = '', notice = '', prefill = null 
 }
 
 /* ---------- Sprache ---------- */
-// Nutzt die eingebaute Spracherkennung des Browsers (kostenlos). Wo sie fehlt oder gesperrt ist
-// (oft in iPhone-Homescreen-Apps), diktiert man über das Mikrofon der Handy-Tastatur ins Textfeld.
+// Nutzt die eingebaute Spracherkennung des Browsers (kostenlos, fest auf Deutsch).
+// Hinweis: Mikrofon-Einstellungen (Echo-/Rauschunterdrückung) legt bei dieser Methode der Browser selbst fest.
+// Wo die Erkennung fehlt oder gesperrt ist, diktiert man über das Mikrofon der Handy-Tastatur ins Textfeld.
 let lastVoiceError = '';
+let activeVoiceStop = null;   // beendet eine laufende Aufnahme sofort (Schließen, Tab-Wechsel, Hintergrund)
+function stopVoiceNow() { try { activeVoiceStop?.(); } catch {} activeVoiceStop = null; }
+
+// Lebensmittel für die Spracheingabe finden: nur App-Datenbank (eigene Produkte nur bei exaktem Namen)
+function voiceMatch(q) {
+  const nq = norm(q).trim();
+  if (!nq) return { food: null, sure: false, alts: [] };
+  const own = Object.values(products).find(p => norm(p.name) === nq);
+  if (own) return { food: own, sure: true, alts: [] };
+  const pre = nq.slice(0, Math.min(5, nq.length));
+  const headOf = f => norm(f.name).split(/[,(]/)[0].trim();
+  // Namen, die mit dem Gesagten beginnen, nach vorne (stabile Sortierung)
+  const list = searchLocal(q, { pool: FOODS }).map((f, i) => [headOf(f).startsWith(pre) ? 0 : 1, i, f]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
+  if (!list.length) return { food: null, sure: false, alts: [] };
+  const top = list[0];
+  const name = norm(top.name), head = name.split(/[,(]/)[0].trim();
+  const kw = norm(top.keywords || '').split(/\s+/);
+  const sure = name === nq || head === nq || stem(head) === stem(nq) || (!nq.includes(' ') && kw.includes(nq));
+  return { food: top, sure, alts: list.filter(f => f !== top).slice(0, 3) };
+}
+
 function openVoice(prefill = '') {
-  const SR = NATIVE ? null : (window.SpeechRecognition || window.webkitSpeechRecognition);
-  let rec = null, finalText = prefill, aborted = false;
-  const stopRec = () => { aborted = true; try { rec?.abort(); } catch {} rec = null; };
+  stopVoiceNow();
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let rec = null, finalText = '', aborted = false, silence = null, hardStop = null, heard = false;
+  const clearTimers = () => { clearTimeout(silence); clearTimeout(hardStop); silence = hardStop = null; };
+  // Aufnahme SOFORT beenden: Erkennung abbrechen → Browser gibt das Mikrofon frei
+  const stopRec = () => {
+    aborted = true; clearTimers();
+    try { rec?.abort(); } catch {}
+    rec = null; activeVoiceStop = null;
+    orb?.classList.remove('live');
+  };
+  // Fertig gesprochen: Erkennung beenden (Ergebnis bleibt erhalten), Mikrofon geht aus
+  const finishRec = () => { clearTimers(); try { rec?.stop(); } catch {} };
   const sheet = openSheet(`
     <div class="sheet-top">
-      <div class="grow"><h2>Per Sprache eintragen</h2><small>z. B. „zwei Eier und eine Scheibe Toast“</small></div>
+      <div class="grow"><h2>Per Sprache eintragen</h2><small>z. B. „zwei Eier und 100 Gramm Haferflocken“</small></div>
       <button class="icon-btn" data-action="close-sheet" aria-label="Schließen">${ICON.close}</button>
     </div>
     <button class="voice-orb" id="v-orb" aria-label="Aufnahme starten">${ICON.mic}</button>
-    <p class="center muted small" id="v-status">${SR || NATIVE ? 'Antippen und sprechen' : ''}</p>
-    <div class="v-help" id="v-help" ${SR || NATIVE ? 'hidden' : ''}>
+    <p class="center muted small" id="v-status">${SR ? 'Antippen und sprechen' : ''}</p>
+    <div class="v-heard" id="v-heard" hidden><small>🎤 Verstanden</small><b id="v-heard-text"></b></div>
+    <div class="v-help" id="v-help" ${SR ? 'hidden' : ''}>
       <b>So geht's per Tastatur-Mikrofon:</b>
       <ol><li>Unten ins Feld tippen</li><li>Auf der Tastatur das Mikrofon 🎤 antippen und sprechen</li><li>Auf „Erkennen“ tippen</li></ol>
       <small>Kein Mikrofon auf der Tastatur? iPhone-Einstellungen → Allgemein → Tastatur → „Diktierfunktion“ einschalten.
-      Für die direkte Erkennung zusätzlich: Einstellungen → Apps → Safari → Mikrofon → „Erlauben“ und „Siri“ bzw. Diktieren nicht per Bildschirmzeit gesperrt.</small>
+      Für die direkte Erkennung zusätzlich: Einstellungen → Apps → Safari → Mikrofon → „Erlauben“.</small>
     </div>
-    <textarea id="v-text" rows="3" placeholder="z. B. zwei Eier und eine Scheibe Toast">${esc(prefill)}</textarea>
-    <div class="actions"><button class="btn primary" id="v-go">Erkennen</button></div>`, { onClose: () => { stopRec(); if (NATIVE) nativePlugin('SpeechRecognition')?.stop?.().catch(() => {}); } });
+    <textarea id="v-text" rows="3" placeholder="z. B. zwei Eier und 100 Gramm Haferflocken">${esc(prefill)}</textarea>
+    <div class="actions"><button class="btn primary" id="v-go">Erkennen</button></div>`, { onClose: () => stopRec() });
   const orb = sheet.querySelector('#v-orb'), status = sheet.querySelector('#v-status'), ta = sheet.querySelector('#v-text');
   const help = sheet.querySelector('#v-help');
-  const fallback = msg => { stopRec(); orb.classList.remove('live'); status.textContent = msg; help.hidden = false; };
-  // Native Spracherkennung (iOS SFSpeechRecognizer): Erlaubnis einmal, dann dauerhaft gespeichert
-  const NSR = nativePlugin('SpeechRecognition');
-  let nativeListening = false, silence = null, handles = [];
-  const stopNative = async () => {
-    clearTimeout(silence); if (!nativeListening) return;
-    nativeListening = false; orb.classList.remove('live');
-    try { await NSR.stop(); } catch {}
-    handles.forEach(h => h?.remove?.()); handles = [];
-    if (ta.value.trim()) { status.textContent = 'Erkannt – prüfen und weiter'; analyze(); } else status.textContent = 'Nichts gehört – nochmal antippen';
+  const fallback = msg => { stopRec(); status.textContent = msg; help.hidden = false; };
+  const showHeard = t => {
+    const box = sheet.querySelector('#v-heard');
+    box.hidden = !t; sheet.querySelector('#v-heard-text').textContent = t ? `„${t}“` : '';
   };
-  const startNative = async () => {
-    try {
-      let perm = await NSR.checkPermissions();
-      if (perm.speechRecognition !== 'granted') perm = await NSR.requestPermissions();
-      if (perm.speechRecognition !== 'granted') { fallback('Spracherkennung nicht erlaubt – iPhone-Einstellungen → Kalorien → Mikrofon & Spracherkennung'); return; }
-      ta.value = '';
-      handles.push(await NSR.addListener('partialResults', d => {
-        ta.value = (d.matches || [])[0] || ta.value;
-        clearTimeout(silence); silence = setTimeout(stopNative, 1800);   // 1,8 s Pause = fertig gesprochen
-      }));
-      nativeListening = true; orb.classList.add('live'); status.textContent = 'Ich höre zu …';
-      await NSR.start({ language: 'de-DE', maxResults: 1, partialResults: true, popup: false });
-      silence = setTimeout(stopNative, 6000);
-    } catch (e) { nativeListening = false; orb.classList.remove('live'); fallback('Spracherkennung nicht verfügbar – nutze das Tastatur-Mikrofon'); }
-  };
-  const start = () => {
-    if (NSR) { if (nativeListening) stopNative(); else startNative(); return; }
-    if (!SR) { fallback('Dieser Browser hat keine eingebaute Spracherkennung (Code: none)'); ta.focus(); return; }
-    stopRec(); aborted = false;
+  const start = async () => {
+    if (!SR) { fallback('Dieser Browser hat keine eingebaute Spracherkennung – nutze das Tastatur-Mikrofon'); ta.focus(); return; }
+    stopRec(); aborted = false; heard = false; finalText = ''; showHeard('');
     try {
       rec = new SR();
+      const me = rec;
+      activeVoiceStop = stopRec;
       let started = false;
-      rec.onstart = rec.onaudiostart = () => { started = true; };
+      rec.lang = 'de-DE'; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
+      rec.onstart = rec.onaudiostart = () => { started = true; rememberPerm('microphone'); };
       // Bleibt die Erkennung stumm (bei iPhone-Homescreen-Apps häufig), nach 3 s auf die Tastatur ausweichen
-      setTimeout(() => { if (!started && rec && !aborted) fallback('Spracherkennung reagiert nicht (Code: timeout) – nutze das Tastatur-Mikrofon'); }, 3000);
-      rec.lang = 'de-DE'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
-      finalText = '';
+      setTimeout(() => { if (!started && rec === me && !aborted) fallback('Spracherkennung reagiert nicht – nutze das Tastatur-Mikrofon'); }, 3000);
       rec.onresult = ev => {
         let interim = '';
         for (let i = ev.resultIndex; i < ev.results.length; i++) {
           const r = ev.results[i];
-          if (r.isFinal) finalText += (finalText ? ' ' : '') + r[0].transcript; else interim += r[0].transcript;
+          if (r.isFinal) finalText += (finalText ? ' ' : '') + r[0].transcript.trim(); else interim += r[0].transcript;
         }
         ta.value = (finalText + ' ' + interim).trim();
+        heard = !!ta.value;
+        // 1,4 s Pause nach dem letzten Wort = fertig gesprochen → Mikrofon sofort aus
+        clearTimeout(silence); silence = setTimeout(finishRec, 1400);
       };
       rec.onerror = ev => {
         if (ev.error === 'aborted') return;
         lastVoiceError = ev.error;
-        if (ev.error === 'no-speech') { stopRec(); orb.classList.remove('live'); status.textContent = 'Nichts gehört – nochmal antippen'; return; }
+        if (ev.error === 'no-speech') { stopRec(); status.textContent = 'Nichts gehört – nochmal antippen'; return; }
         const blocked = /not-allowed|service-not-allowed/.test(ev.error);
         fallback((blocked ? 'Mikrofon/Spracherkennung nicht erlaubt' : 'Spracherkennung nicht verfügbar') + ` (Code: ${ev.error}) – nutze das Tastatur-Mikrofon`);
       };
       rec.onend = () => {
+        clearTimers();
         orb.classList.remove('live');
-        rec = null;
+        if (rec === me) { rec = null; activeVoiceStop = null; }
         if (aborted) return;
-        if (ta.value.trim()) { status.textContent = 'Erkannt – prüfen und weiter'; analyze(); }
-        else if (help.hidden && !/Nichts/.test(status.textContent)) status.textContent = 'Antippen und sprechen';
+        const text = ta.value.trim();
+        if (text) { status.textContent = 'Fertig – Mikrofon ist aus'; showHeard(text); setTimeout(() => { if (sheet.isConnected) analyze(); }, 700); }
+        else if (help.hidden) status.textContent = 'Nichts gehört – nochmal antippen';
       };
       rec.start();
       orb.classList.add('live'); status.textContent = 'Ich höre zu …';
+      // Sicherheitsnetz: nichts gesagt → nach 7 s aus; spätestens nach 15 s immer aus
+      silence = setTimeout(() => { if (!heard) finishRec(); }, 7000);
+      hardStop = setTimeout(finishRec, 15000);
     } catch (err) { fallback(`Spracherkennung nicht verfügbar (Code: ${err?.name || 'start'}) – nutze das Tastatur-Mikrofon`); }
   };
   const analyze = () => {
     const text = ta.value.trim();
     if (!text) { toast('Bitte erst etwas sagen oder eintippen'); return; }
     stopRec();
-    const items = parseMeal(text, q => searchLocal(q));
+    const items = parseMeal(text, voiceMatch);
     if (!items.length) { toast('Nichts erkannt'); return; }
     openVoicePreview(text, items, state.addMeal);
   };
-  orb.addEventListener('click', () => (rec ? stopRec() : start()));
+  orb.addEventListener('click', () => (rec ? finishRec() : start()));
   sheet.querySelector('#v-go').addEventListener('click', analyze);
+  // Ist das Mikrofon gesperrt, gar nicht erst starten (keine unnötige Nachfrage)
+  permState('microphone').then(st => { if (st === 'denied' && sheet.isConnected && !rec) fallback('Mikrofon ist für diese App gesperrt – nutze das Tastatur-Mikrofon'); });
   // Direkt im Antippen starten – iPhones erlauben Aufnahmen nur unmittelbar nach einer Berührung
-  if ((SR || NSR) && !prefill) start();
+  if (SR && !prefill) start();
 }
 
+// Vorschau: alles prüfen, bearbeiten oder löschen – erst „Speichern“ trägt ein
 function openVoicePreview(text, items, meal) {
+  const macro = (f, g) => { const n = calc(f, g); return `E ${fmt(n.p)} · K ${fmt(n.c)} · F ${fmt(n.f)} g`; };
   const rowHtml = (it, i) => {
-    if (!it.food) return `<div class="vrow miss"><div class="main"><b>„${esc(it.raw)}“</b><small>nicht erkannt</small></div>
+    if (!it.food) return `<div class="vrow miss"><div class="main"><b>„${esc(it.raw)}“</b><small>nicht erkannt – wird nicht gespeichert</small></div>
       <button class="link" data-vsearch="${i}">Suchen</button><button class="icon-btn" data-vdel="${i}" aria-label="Entfernen">${ICON.close}</button></div>`;
     const e = { ...it.food, grams: it.grams, unit: it.mode, pieceG: it.food.pieceG, pieceName: it.food.pieceName, pieceNamePl: it.food.pieceNamePl };
-    return `<div class="vrow"><button class="main" data-vedit="${i}"><b>${esc(it.food.name)}</b><small class="num">${amountText(e)}</small></button>
-      <span class="val num">${fmt(calc(it.food, it.grams).kcal)} <small>kcal</small></span>
-      <button class="icon-btn" data-vdel="${i}" aria-label="Entfernen">${ICON.close}</button></div>`;
+    const n = calc(it.food, it.grams);
+    return `<div class="vrow ${it.sure ? '' : 'unsure'}">
+      <button class="main" data-vedit="${i}"><b>${it.food.emoji ? it.food.emoji + ' ' : ''}${esc(it.food.name)}</b>
+        <small class="num">${amountText(e)}</small><small class="num vmac">${macro(it.food, it.grams)}</small></button>
+      <span class="val num">${fmt(n.kcal)} <small>kcal</small></span>
+      <button class="icon-btn" data-vdel="${i}" aria-label="Entfernen">${ICON.close}</button>
+      ${it.sure ? '' : `<div class="v-unsure"><span>⚠️ Unsicher bei „${esc(it.raw)}“ – bitte bestätigen:</span>
+        <div class="v-alts">${[it.food, ...it.alts].map((f, j) => `<button class="pill ${j ? '' : 'cur'}" data-vpick="${i}:${j}">${j ? '' : '✓ '}${esc(f.name)}</button>`).join('')}</div></div>`}
+    </div>`;
   };
-  const ok = items.filter(i => i.food);
-  const total = ok.reduce((s, it) => s + calc(it.food, it.grams).kcal, 0);
+  const ok = items.filter(i => i.food && i.sure);
+  const open = items.filter(i => i.food && !i.sure).length;
+  const tot = ok.reduce((s, it) => { const n = calc(it.food, it.grams); s.kcal += n.kcal; s.p += n.p; s.c += n.c; s.f += n.f; return s; }, { kcal: 0, p: 0, c: 0, f: 0 });
   const sheet = openSheet(`
     <div class="sheet-top">
-      <div class="grow"><h2>Vorschau</h2><small>„${esc(text)}“</small></div>
+      <div class="grow"><h2>Vorschau</h2></div>
       <button class="icon-btn" data-action="close-sheet" aria-label="Schließen">${ICON.close}</button>
     </div>
-    <p class="muted small" style="margin:0 0 8px">Tippe einen Eintrag an, um die Menge anzupassen.</p>
+    <div class="v-heard"><small>🎤 Verstanden</small><b>„${esc(text)}“</b></div>
+    <p class="muted small" style="margin:10px 0 4px">Tippe einen Eintrag an, um Menge oder Lebensmittel zu ändern.</p>
     <div class="vlist">${items.map(rowHtml).join('') || '<p class="hint">Keine Einträge mehr.</p>'}</div>
-    <div class="vtotal num"><span>Gesamt</span><b>${fmt(total)} kcal</b></div>
+    <div class="vtotal num"><span>Gesamt</span><b>${fmt(tot.kcal)} kcal</b></div>
+    <p class="vtotal-mac num">Eiweiß ${fmt(tot.p)} g · Kohlenh. ${fmt(tot.c)} g · Fett ${fmt(tot.f)} g</p>
+    ${open ? `<p class="v-note">${open === 1 ? '1 unsicherer Eintrag wird' : open + ' unsichere Einträge werden'} erst nach Bestätigung gespeichert.</p>` : ''}
     <div class="field-row"><span class="muted">Mahlzeit</span>
       <select id="v-meal">${MEALS.map(m => `<option value="${m.id}" ${meal === m.id ? 'selected' : ''}>${m.label}</option>`).join('')}</select></div>
     <div class="actions two-eq">
       <button class="btn" id="v-back">Neu sprechen</button>
-      <button class="btn primary" id="v-save" ${ok.length ? '' : 'disabled'}>Alle speichern</button>
+      <button class="btn primary" id="v-save" ${ok.length ? '' : 'disabled'}>${ok.length ? ok.length + ' speichern' : 'Speichern'}</button>
     </div>`);
   const curMeal = () => sheet.querySelector('#v-meal').value;
+  const again = () => openVoicePreview(text, items, curMeal());
   sheet.addEventListener('click', e => {
     const d = e.target.closest('[data-vdel]');
-    if (d) { items.splice(+d.dataset.vdel, 1); openVoicePreview(text, items, curMeal()); return; }
+    if (d) { items.splice(+d.dataset.vdel, 1); Sound.del(); again(); return; }
+    const pk = e.target.closest('[data-vpick]');
+    if (pk) {
+      const [i, j] = pk.dataset.vpick.split(':').map(Number), it = items[i];
+      const f = [it.food, ...it.alts][j];
+      const g = gramsFor(f, it);
+      Object.assign(it, { food: f, sure: true, grams: Math.round(g.grams * 10) / 10, mode: g.mode });
+      Sound.tap(); again(); return;
+    }
     const ed = e.target.closest('[data-vedit]');
     if (ed) {
       const it = items[+ed.dataset.vedit], m = curMeal();
-      openFoodSheet(it.food, { preset: { grams: it.grams, mode: it.mode }, onDone: r => { it.grams = r.grams; it.mode = r.mode; openVoicePreview(text, items, r.meal || m); } });
+      openFoodSheet(it.food, { preset: { grams: it.grams, mode: it.mode }, onDone: r => { it.grams = r.grams; it.mode = r.mode; it.sure = true; openVoicePreview(text, items, r.meal || m); } });
       return;
     }
     const sr = e.target.closest('[data-vsearch]');
@@ -2748,12 +2800,13 @@ function openVoicePreview(text, items, meal) {
   sheet.querySelector('#v-back').addEventListener('click', () => openVoice(text));
   sheet.querySelector('#v-save').addEventListener('click', () => {
     const m = curMeal();
-    for (const it of items.filter(i => i.food)) {
+    const save = items.filter(i => i.food && i.sure);
+    for (const it of save) {
       const f = it.food;
       const unitInfo = it.mode === 'piece' && f.pieceG ? { unit: 'piece', pieceG: f.pieceG, pieceName: f.pieceName, pieceNamePl: f.pieceNamePl } : { unit: 'gram' };
       addEntry(f, it.grams, m, unitInfo);
     }
-    const kcal = items.filter(i => i.food).reduce((s, it) => s + calc(it.food, it.grams).kcal, 0);
+    const kcal = save.reduce((s, it) => s + calc(it.food, it.grams).kcal, 0);
     closeSheet(); state.query = ''; go('diary'); flashSuccess(`${fmt(kcal)} kcal`);
   });
 }
@@ -2814,24 +2867,21 @@ async function decodeSource(source) {
 // Deshalb bleibt die Kamera nach einem Scan 2 Minuten bereit und wird wiederverwendet.
 let camStream = null, camRelease = null, sheetCleanupTorch = null;
 function getCamera() {
-  clearTimeout(camRelease);
-  if (camStream && camStream.getVideoTracks().some(t => t.readyState === 'live')) {
-    camStream.getVideoTracks().forEach(t => { t.enabled = true; });   // pausierte Kamera wieder einschalten – ohne neue Nachfrage
-    return Promise.resolve(camStream);
-  }
+  if (camStream && camStream.getVideoTracks().some(t => t.readyState === 'live')) return Promise.resolve(camStream);
   return navigator.mediaDevices.getUserMedia({
     audio: false,
     video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
-  }).then(s => (camStream = s));
+  }).then(s => { rememberPerm('camera'); return (camStream = s); });
 }
-// Nach einem Scan wird die Kamera nur pausiert (kein neues Nachfragen beim nächsten Scan).
-// Ganz freigegeben wird sie erst, wenn die App in den Hintergrund geht oder 15 Min. ungenutzt ist.
-function releaseCamera(delay = 15 * 60 * 1000) {
+// Kamera SOFORT ganz ausschalten: alle Spuren stoppen (Kamera-Lämpchen geht aus)
+function releaseCamera() {
   clearTimeout(camRelease);
-  camStream?.getVideoTracks().forEach(t => { t.enabled = false; });
-  camRelease = setTimeout(() => { camStream?.getTracks().forEach(t => t.stop()); camStream = null; }, delay);
+  camStream?.getTracks().forEach(t => t.stop());
+  camStream = null;
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') releaseCamera(0); });
+// App im Hintergrund / geschlossen: Kamera und Spracherkennung sofort beenden
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { releaseCamera(); stopVoiceNow(); } });
+window.addEventListener('pagehide', () => { releaseCamera(); stopVoiceNow(); });
 
 async function nativeScan() {
   try {
@@ -2850,7 +2900,8 @@ function openScanner() {
   const stop = () => {
     done = true; clearTimeout(timer);
     sheetCleanupTorch?.(); sheetCleanupTorch = null;
-    if (stream) { try { sheet?.querySelector('#scan-video') && (sheet.querySelector('#scan-video').srcObject = null); } catch {} releaseCamera(); }
+    try { sheet?.querySelector('#scan-video') && (sheet.querySelector('#scan-video').srcObject = null); } catch {}
+    releaseCamera();
     stream = null;
   };
   const sheet = openSheet(`
@@ -2904,10 +2955,10 @@ function openScanner() {
     else toast('Kein Barcode erkannt – gerade und formatfüllend fotografieren');
   });
 
-  // Einmaliger Hinweis für iPhone-Homescreen-Apps
-  if (IS_IOS_WEBAPP && !store.get('kt_cam_hint', false)) {
+  // Einmaliger Hinweis für iPhone-Homescreen-Apps – nur solange die Kamera noch nie erlaubt wurde
+  if (IS_IOS_WEBAPP && !permGranted('camera') && !store.get('kt_cam_hint', false)) {
     store.set('kt_cam_hint', true);
-    sheet.querySelector('.scan-alt').insertAdjacentHTML('beforebegin', `<div class="notice small" style="margin-top:12px">Fragt dein iPhone öfter nach der Kamera? Das ist eine iOS-Regel für Web-Apps: Die Erlaubnis gilt nur, solange die App offen ist. Die App hält die Kamera deshalb während der Nutzung bereit. Ganz ohne Nachfrage geht „Foto vom Barcode machen“.</div>`);
+    sheet.querySelector('.scan-alt').insertAdjacentHTML('beforebegin', `<div class="notice small" style="margin-top:12px">Das iPhone fragt bei Web-Apps selbst nach der Kamera – das kann die App nicht abschalten. Ganz ohne Nachfrage geht „Foto vom Barcode machen“.</div>`);
   }
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
     showMsg('<p>Live-Kamera nicht verfügbar.<br>Nutze „Foto vom Barcode machen“.</p>');
@@ -2949,7 +3000,7 @@ function openScanner() {
     if (st === 'denied') showMsg('<p>Kamera ist für diese App gesperrt.<br><small>iPhone: Einstellungen → Apps → Safari → Kamera → „Fragen“ oder „Erlauben“.</small><br><br>Alternativ: „Foto vom Barcode machen“.</p>');
   });
   getCamera().then(async s => {
-    if (done) { releaseCamera(); return; }
+    if (done || !sheet.isConnected) { releaseCamera(); return; }
     stream = s;
     video.srcObject = s;
     await video.play().catch(() => {});
