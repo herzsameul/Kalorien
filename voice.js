@@ -119,7 +119,12 @@ export function gramsFor(food, item) {
   const pieceG = food.pieceG || 0;
   const u = item.unit;
   if (u?.kind === 'g') return { grams: item.qty * u.g, mode: 'gram' };
-  if (u?.kind === 'spoon') return { grams: item.qty * u.g, mode: 'gram' };
+  if (u?.kind === 'spoon') {
+    // Hat das Lebensmittel eine eigene Löffel-Portion (z. B. „1 EL“ Sirup = 20 g), diese nehmen
+    const lbl = (food.portions?.[0]?.label || '').toLowerCase();
+    const own = (/^1 el\b/.test(lbl) && u.g === 15) || (/^1 tl\b/.test(lbl) && u.g === 5) ? portionG : u.g;
+    return { grams: item.qty * own, mode: 'gram' };
+  }
   if (u?.kind === 'portion') return { grams: item.qty * portionG, mode: 'gram' };
   if (u?.kind === 'piece') {
     if (pieceG) return { grams: item.qty * pieceG, mode: 'piece' };          // „2 Scheiben Toast“ → 2 × 25 g

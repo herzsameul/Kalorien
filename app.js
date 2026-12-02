@@ -3,7 +3,7 @@ import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { parseMeal, gramsFor } from './voice.js';
 
 /* ================= Grundlagen ================= */
-const APP_VERSION = '3.16.0';
+const APP_VERSION = '3.17.0';
 const MEALS = [
   { id: 'breakfast', label: 'Frühstück', short: 'Frühstück' },
   { id: 'lunch', label: 'Mittagessen', short: 'Mittag' },
@@ -2728,7 +2728,7 @@ function openVoice(prefill = '') {
     stopRec();
     const items = parseMeal(text, voiceMatch);
     if (!items.length) { toast('Nichts erkannt'); return; }
-    openVoicePreview(text, items, state.addMeal);
+    vOpen = -1; openVoicePreview(text, items, state.addMeal);
   };
   orb.addEventListener('click', () => (rec ? finishRec() : start()));
   sheet.querySelector('#v-go').addEventListener('click', analyze);
@@ -2738,36 +2738,54 @@ function openVoice(prefill = '') {
   if (SR && !prefill) start();
 }
 
-// Vorschau: alles prüfen, bearbeiten oder löschen – erst „Speichern“ trägt ein
+// Vorschau: alles prüfen, bearbeiten oder löschen – erst „Speichern“ trägt ein.
+// Antippen eines Eintrags klappt darunter eine Mengen-Anpassung auf (Stück/Gramm, ±, Feld).
+let vOpen = -1;
 function openVoicePreview(text, items, meal) {
   const macro = (f, g) => { const n = calc(f, g); return `E ${fmt(n.p)} · K ${fmt(n.c)} · F ${fmt(n.f)} g`; };
+  const amount = it => amountText({ ...it.food, grams: it.grams, unit: it.mode, pieceG: it.food.pieceG, pieceName: it.food.pieceName, pieceNamePl: it.food.pieceNamePl });
+  const isPiece = it => it.mode === 'piece' && it.food.pieceG;
+  const shown = it => isPiece(it) ? Math.round(it.grams / it.food.pieceG * 10) / 10 : Math.round(it.grams);
+  const editor = (it, i) => `<div class="v-edit">
+      ${it.food.pieceG ? `<div class="segmented mini v-unit">
+        <button class="${isPiece(it) ? 'active' : ''}" data-vmode="${i}:piece">${esc(it.food.pieceNamePl || 'Stück')}</button>
+        <button class="${isPiece(it) ? '' : 'active'}" data-vmode="${i}:gram">Gramm</button></div>` : ''}
+      <div class="v-step">
+        <button class="round-btn" data-vstep="${i}:-1" aria-label="Weniger">${ICON.minus}</button>
+        <label class="v-amt"><input data-vamt="${i}" type="text" inputmode="decimal" value="${fmtQty(shown(it))}" aria-label="Menge"><span>${isPiece(it) ? esc(shown(it) === 1 ? it.food.pieceName : it.food.pieceNamePl || it.food.pieceName) : 'g'}</span></label>
+        <button class="round-btn" data-vstep="${i}:1" aria-label="Mehr">${ICON.plus}</button>
+      </div>
+      ${isPiece(it) ? '' : `<div class="v-quick">${[-50, -10, 10, 50].map(d => `<button class="pill" data-vadd="${i}:${d}">${d > 0 ? '+' : '−'}${Math.abs(d)} g</button>`).join('')}</div>`}
+      <button class="link v-done" data-vedit="${i}">Fertig</button>
+    </div>`;
   const rowHtml = (it, i) => {
     if (!it.food) return `<div class="vrow miss"><div class="main"><b>„${esc(it.raw)}“</b><small>nicht erkannt – wird nicht gespeichert</small></div>
       <button class="link" data-vsearch="${i}">Suchen</button><button class="icon-btn" data-vdel="${i}" aria-label="Entfernen">${ICON.close}</button></div>`;
-    const e = { ...it.food, grams: it.grams, unit: it.mode, pieceG: it.food.pieceG, pieceName: it.food.pieceName, pieceNamePl: it.food.pieceNamePl };
-    const n = calc(it.food, it.grams);
-    return `<div class="vrow ${it.sure ? '' : 'unsure'}">
+    const n = calc(it.food, it.grams), open = vOpen === i;
+    return `<div class="vrow ${it.sure ? '' : 'unsure'} ${open ? 'open' : ''}">
       <button class="main" data-vedit="${i}"><b>${it.food.emoji ? it.food.emoji + ' ' : ''}${esc(it.food.name)}</b>
-        <small class="num">${amountText(e)}</small><small class="num vmac">${macro(it.food, it.grams)}</small></button>
-      <span class="val num">${fmt(n.kcal)} <small>kcal</small></span>
+        <small class="num" id="va-${i}">${amount(it)} <span class="v-pen">✎</span></small><small class="num vmac" id="vm-${i}">${macro(it.food, it.grams)}</small></button>
+      <span class="val num"><span id="vk-${i}">${fmt(n.kcal)}</span> <small>kcal</small></span>
       <button class="icon-btn" data-vdel="${i}" aria-label="Entfernen">${ICON.close}</button>
+      ${open ? editor(it, i) : ''}
       ${it.sure ? '' : `<div class="v-unsure"><span>⚠️ Unsicher bei „${esc(it.raw)}“ – bitte bestätigen:</span>
         <div class="v-alts">${[it.food, ...it.alts].map((f, j) => `<button class="pill ${j ? '' : 'cur'}" data-vpick="${i}:${j}">${j ? '' : '✓ '}${esc(f.name)}</button>`).join('')}</div></div>`}
     </div>`;
   };
+  const totals = () => items.filter(i => i.food && i.sure).reduce((s, it) => { const n = calc(it.food, it.grams); s.kcal += n.kcal; s.p += n.p; s.c += n.c; s.f += n.f; return s; }, { kcal: 0, p: 0, c: 0, f: 0 });
   const ok = items.filter(i => i.food && i.sure);
   const open = items.filter(i => i.food && !i.sure).length;
-  const tot = ok.reduce((s, it) => { const n = calc(it.food, it.grams); s.kcal += n.kcal; s.p += n.p; s.c += n.c; s.f += n.f; return s; }, { kcal: 0, p: 0, c: 0, f: 0 });
+  const tot = totals();
   const sheet = openSheet(`
     <div class="sheet-top">
       <div class="grow"><h2>Vorschau</h2></div>
       <button class="icon-btn" data-action="close-sheet" aria-label="Schließen">${ICON.close}</button>
     </div>
     <div class="v-heard"><small>🎤 Verstanden</small><b>„${esc(text)}“</b></div>
-    <p class="muted small" style="margin:10px 0 4px">Tippe einen Eintrag an, um Menge oder Lebensmittel zu ändern.</p>
+    <p class="muted small" style="margin:10px 0 4px">Tippe einen Eintrag an, um die Menge anzupassen.</p>
     <div class="vlist">${items.map(rowHtml).join('') || '<p class="hint">Keine Einträge mehr.</p>'}</div>
-    <div class="vtotal num"><span>Gesamt</span><b>${fmt(tot.kcal)} kcal</b></div>
-    <p class="vtotal-mac num">Eiweiß ${fmt(tot.p)} g · Kohlenh. ${fmt(tot.c)} g · Fett ${fmt(tot.f)} g</p>
+    <div class="vtotal num"><span>Gesamt</span><b id="v-tot">${fmt(tot.kcal)} kcal</b></div>
+    <p class="vtotal-mac num" id="v-totmac">Eiweiß ${fmt(tot.p)} g · Kohlenh. ${fmt(tot.c)} g · Fett ${fmt(tot.f)} g</p>
     ${open ? `<p class="v-note">${open === 1 ? '1 unsicherer Eintrag wird' : open + ' unsichere Einträge werden'} erst nach Bestätigung gespeichert.</p>` : ''}
     <div class="field-row"><span class="muted">Mahlzeit</span>
       <select id="v-meal">${MEALS.map(m => `<option value="${m.id}" ${meal === m.id ? 'selected' : ''}>${m.label}</option>`).join('')}</select></div>
@@ -2776,38 +2794,67 @@ function openVoicePreview(text, items, meal) {
       <button class="btn primary" id="v-save" ${ok.length ? '' : 'disabled'}>${ok.length ? ok.length + ' speichern' : 'Speichern'}</button>
     </div>`);
   const curMeal = () => sheet.querySelector('#v-meal').value;
-  const again = () => openVoicePreview(text, items, curMeal());
+  const again = () => { const y = sheet.scrollTop; openVoicePreview(text, items, curMeal()); const s2 = $('#sheet-root .sheet'); if (s2) s2.scrollTop = y; };
+  // Werte live aktualisieren, ohne neu zu zeichnen (Eingabefeld behält den Fokus)
+  const refresh = i => {
+    const it = items[i];
+    sheet.querySelector(`#va-${i}`).innerHTML = `${amount(it)} <span class="v-pen">✎</span>`;
+    sheet.querySelector(`#vm-${i}`).textContent = macro(it.food, it.grams);
+    sheet.querySelector(`#vk-${i}`).textContent = fmt(calc(it.food, it.grams).kcal);
+    const t = totals();
+    sheet.querySelector('#v-tot').textContent = `${fmt(t.kcal)} kcal`;
+    sheet.querySelector('#v-totmac').textContent = `Eiweiß ${fmt(t.p)} g · Kohlenh. ${fmt(t.c)} g · Fett ${fmt(t.f)} g`;
+    const inp = sheet.querySelector(`[data-vamt="${i}"]`);
+    if (inp && document.activeElement !== inp) inp.value = fmtQty(shown(it));
+    const unit = inp?.nextElementSibling;
+    if (unit && isPiece(it)) unit.textContent = shown(it) === 1 ? it.food.pieceName : it.food.pieceNamePl || it.food.pieceName;
+  };
+  const setGrams = (i, g) => { items[i].grams = Math.max(0, Math.round(g * 10) / 10); refresh(i); };
   sheet.addEventListener('click', e => {
     const d = e.target.closest('[data-vdel]');
-    if (d) { items.splice(+d.dataset.vdel, 1); Sound.del(); again(); return; }
+    if (d) { items.splice(+d.dataset.vdel, 1); vOpen = -1; Sound.del(); again(); return; }
     const pk = e.target.closest('[data-vpick]');
     if (pk) {
       const [i, j] = pk.dataset.vpick.split(':').map(Number), it = items[i];
       const f = [it.food, ...it.alts][j];
-      const g = gramsFor(f, it);
-      Object.assign(it, { food: f, sure: true, grams: Math.round(g.grams * 10) / 10, mode: g.mode });
-      Sound.tap(); again(); return;
+      if (j) { const g = gramsFor(f, it); Object.assign(it, { food: f, grams: Math.round(g.grams * 10) / 10, mode: g.mode }); }
+      it.sure = true; Sound.tap(); again(); return;
     }
-    const ed = e.target.closest('[data-vedit]');
-    if (ed) {
-      const it = items[+ed.dataset.vedit], m = curMeal();
-      openFoodSheet(it.food, { preset: { grams: it.grams, mode: it.mode }, onDone: r => { it.grams = r.grams; it.mode = r.mode; it.sure = true; openVoicePreview(text, items, r.meal || m); } });
+    const st = e.target.closest('[data-vstep]');
+    if (st) {
+      const [i, dir] = st.dataset.vstep.split(':').map(Number), it = items[i];
+      Sound.step();
+      if (isPiece(it)) { const n = it.grams / it.food.pieceG; setGrams(i, Math.max(0.5, (n < 1 || (n === 1 && dir < 0) ? n + dir * 0.5 : n + dir)) * it.food.pieceG); }
+      else setGrams(i, Math.max(5, it.grams + dir * 10));
       return;
     }
+    const ad = e.target.closest('[data-vadd]');
+    if (ad) { const [i, dg] = ad.dataset.vadd.split(':').map(Number); Sound.step(); setGrams(i, Math.max(1, items[i].grams + dg)); return; }
+    const md = e.target.closest('[data-vmode]');
+    if (md) { const [i, mode] = md.dataset.vmode.split(':'); items[+i].mode = mode; Sound.tap(); again(); return; }
+    const ed = e.target.closest('[data-vedit]');
+    if (ed) { const i = +ed.dataset.vedit; vOpen = vOpen === i ? -1 : i; Sound.tap(); again(); return; }
     const sr = e.target.closest('[data-vsearch]');
     if (sr) { state.query = items[+sr.dataset.vsearch].query || items[+sr.dataset.vsearch].raw; state.addMeal = curMeal(); openAddSheet(); }
   });
-  sheet.querySelector('#v-back').addEventListener('click', () => openVoice(text));
+  sheet.addEventListener('input', e => {
+    const inp = e.target.closest('[data-vamt]'); if (!inp) return;
+    const i = +inp.dataset.vamt, it = items[i], v = parseNum(inp.value);
+    if (!(v > 0)) return;
+    setGrams(i, isPiece(it) ? v * it.food.pieceG : v);
+  });
+  sheet.addEventListener('focusin', e => { const inp = e.target.closest('[data-vamt]'); if (inp) inp.select(); });
+  sheet.querySelector('#v-back').addEventListener('click', () => { vOpen = -1; openVoice(text); });
   sheet.querySelector('#v-save').addEventListener('click', () => {
     const m = curMeal();
-    const save = items.filter(i => i.food && i.sure);
+    const save = items.filter(i => i.food && i.sure && i.grams > 0);
     for (const it of save) {
       const f = it.food;
       const unitInfo = it.mode === 'piece' && f.pieceG ? { unit: 'piece', pieceG: f.pieceG, pieceName: f.pieceName, pieceNamePl: f.pieceNamePl } : { unit: 'gram' };
       addEntry(f, it.grams, m, unitInfo);
     }
     const kcal = save.reduce((s, it) => s + calc(it.food, it.grams).kcal, 0);
-    closeSheet(); state.query = ''; go('diary'); flashSuccess(`${fmt(kcal)} kcal`);
+    vOpen = -1; closeSheet(); state.query = ''; go('diary'); flashSuccess(`${fmt(kcal)} kcal`);
   });
 }
 
