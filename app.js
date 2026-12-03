@@ -3,7 +3,7 @@ import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { parseMeal, gramsFor } from './voice.js';
 
 /* ================= Grundlagen ================= */
-const APP_VERSION = '3.17.0';
+const APP_VERSION = '3.18.0';
 const MEALS = [
   { id: 'breakfast', label: 'Frühstück', short: 'Frühstück' },
   { id: 'lunch', label: 'Mittagessen', short: 'Mittag' },
@@ -794,6 +794,61 @@ function ranking(players, k) {
   return players.filter(p => p.days[k]).map(p => ({ p, d: p.days[k] })).sort((a, b) => share(b.d) - share(a.d));
 }
 const MEDAL = ['🥇', '🥈', '🥉'];
+
+/* ---------- Punkte im Battle ---------- */
+// Neue Regeln ab RULES_FROM (abgerechnet wird jeder Tag um 0 Uhr):
+//   Ziel erreicht (≥ 100 %): Platz 1 → +10, Platz 2 → +5, Platz 3 → +3, ab Platz 4 → +1
+//   Ziel verfehlt (auch: nichts eingetragen) → −3, ohne Platzierungspunkte
+//   Gleiches Ergebnis → gleiche Punkte für den besseren Platz. Punktestand darf negativ werden.
+// Punkte von vorher (10 pro Tagessieg, letzte 30 Tage vor dem Start) bleiben als Startguthaben erhalten.
+const RULES_FROM = '2026-12-03';
+const PLACE_PTS = [10, 5, 3];
+const MISS_PTS = -3;
+const firstDayOf = p => { let f = ''; for (const k in p.days) if (!f || k < f) f = k; return f; };
+// Punkte eines einzelnen Tages: Map Spieler-ID → Punkte
+function dayPoints(players, k) {
+  const m = new Map();
+  const r = ranking(players, k);
+  if (k < RULES_FROM) { if (r.length) m.set(r[0].p.id, 10); return m; }   // alte Regel: nur der Tagessieger
+  const res = d => Math.round(share(d) * 1000);    // „gleiches Ergebnis“ = gleicher Anteil am Ziel (auf 0,1 %)
+  for (const x of r) {
+    if (share(x.d) >= 1) {
+      const place = 1 + r.filter(y => res(y.d) > res(x.d)).length;
+      m.set(x.p.id, PLACE_PTS[place - 1] ?? 1);
+    } else m.set(x.p.id, MISS_PTS);
+  }
+  // Wer schon dabei war, an dem Tag aber nichts eingetragen hat, hat das Ziel auch verfehlt
+  for (const p of players) { const f = firstDayOf(p); if (!m.has(p.id) && f && f <= k) m.set(p.id, MISS_PTS); }
+  return m;
+}
+// Punktestand bis einschließlich gestern
+function battlePoints(players, t) {
+  const tot = new Map(players.map(p => [p.id, 0]));
+  const add = (id, v) => tot.set(id, (tot.get(id) || 0) + v);
+  for (let i = 1; i <= 30; i++) { const r = ranking(players, shiftKey(RULES_FROM, -i)); if (r.length) add(r[0].p.id, 10); }
+  for (let k = RULES_FROM; k < t; k = shiftKey(k, 1)) for (const [id, v] of dayPoints(players, k)) add(id, v);
+  return tot;
+}
+const signedPts = v => (v > 0 ? '+' : v < 0 ? '−' : '±') + Math.abs(v);
+const ptsPill = v => v == null ? '' : `<span class="pts-pill ${v > 0 ? 'plus' : v < 0 ? 'minus' : ''} num">${signedPts(v)}</span>`;
+function openPointsInfo() {
+  openSheet(`
+    <div class="sheet-top"><div class="grow"><h2>Punkte-Regeln</h2><small>Abgerechnet wird jeden Tag um 0 Uhr</small></div>
+      <button class="icon-btn" data-action="close-sheet" aria-label="Schließen">${ICON.close}</button></div>
+    <div class="rules">
+      <p><b>Kalorienziel erreicht</b> (mindestens 100 % vom eigenen Ziel) – Punkte nach Platz:</p>
+      <ul class="rules-list">
+        <li><span>🥇 1. Platz</span>${ptsPill(10)}</li>
+        <li><span>🥈 2. Platz</span>${ptsPill(5)}</li>
+        <li><span>🥉 3. Platz</span>${ptsPill(3)}</li>
+        <li><span>4. Platz und dahinter</span>${ptsPill(1)}</li>
+      </ul>
+      <p><b>Kalorienziel verfehlt</b> – egal auf welchem Platz: ${ptsPill(MISS_PTS)}<br><small class="muted">Auch wer an einem Tag nichts einträgt, hat das Ziel verfehlt.</small></p>
+      <p class="muted small">Die Plätze richten sich danach, wer prozentual am meisten von seinem eigenen Ziel gegessen hat. Bei gleichem Ergebnis bekommen alle die Punkte des besseren Platzes. Der Punktestand kann auch negativ werden.</p>
+      <p class="muted small">Die Regeln gelten seit ${keyToDate(RULES_FROM).toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' })}. Punkte von vorher (10 pro Tagessieg) bleiben erhalten.</p>
+    </div>
+    <div class="actions"><button class="btn primary block" data-action="close-sheet">Verstanden</button></div>`);
+}
 const pctOf = d => d.kcal / d.goal * 100;
 
 // Profilbild: Initialen in einem Kreis mit fester Farbe pro Person
@@ -823,12 +878,12 @@ function viewBattle() {
   const t = todayKey(), y = shiftKey(t, -1);
   const pname = p => esc(p.name) + (p.me ? ' <span class="you">du</span>' : '');
 
-  // Punkte = Tagessiege der letzten 30 abgeschlossenen Tage
-  const wins = new Map(players.map(p => [p.id, 0]));
-  for (let i = 1; i <= 30; i++) { const r = ranking(players, shiftKey(t, -i)); if (r.length) wins.set(r[0].p.id, wins.get(r[0].p.id) + 1); }
-  const table = [...players].sort((a, b) => wins.get(b.id) - wins.get(a.id) || (b.me - a.me));
-  const POINTS_PER_WIN = 10;
-  const pts = p => `${fmt(wins.get(p.id) * POINTS_PER_WIN)} Punkte`;
+  // Punktestand (siehe battlePoints / dayPoints)
+  const score = battlePoints(players, t);
+  const table = [...players].sort((a, b) => score.get(b.id) - score.get(a.id) || (b.me - a.me));
+  const pts = p => { const v = score.get(p.id) || 0; return `<span class="${v < 0 ? 'neg' : ''}">${v < 0 ? '−' + fmt(-v) : fmt(v)} ${Math.abs(v) === 1 ? 'Punkt' : 'Punkte'}</span>`; };
+  const yPts = dayPoints(players, y), tPts = dayPoints(players, t);
+  const myY = yPts.get(battle.member);
 
   // Siegesserie: wie viele Tage in Folge (bis gestern) jemand Tagessieger war
   const streakOf = p => { let n = 0; for (let i = 1; i <= 60; i++) { const r = ranking(players, shiftKey(t, -i)); if (r[0]?.p.id === p.id) n++; else break; } return n; };
@@ -838,7 +893,8 @@ function viewBattle() {
       <span class="trophy">🏆</span>
       <div><small>Gestern gewonnen</small><b>${yr[0].p.me ? 'Du!' : esc(yr[0].p.name)}${flame(yr[0].p)}</b>
       ${streakOf(yr[0].p) >= 2 ? `<span class="streak-line">${streakOf(yr[0].p)} Siege in Folge</span>` : ''}
-      <span class="muted small num">${fmt(yr[0].d.kcal)} kcal · ${fmt(pctOf(yr[0].d))} % vom Ziel</span></div>
+      <span class="muted small num">${fmt(yr[0].d.kcal)} kcal · ${fmt(pctOf(yr[0].d))} % vom Ziel</span>
+      ${myY != null ? `<span class="my-round">Deine Punkte gestern ${ptsPill(myY)}</span>` : ''}</div>
     </section>` : '';
 
   // Podest: Platz 2 links, 1 Mitte, 3 rechts
@@ -846,7 +902,7 @@ function viewBattle() {
   const top = table.slice(0, 3);
   const podiumOrder = [1, 0, 2].filter(i => top[i]);
   const podium = others ? `<section class="card">
-    <div class="card-title"><h2>Rangliste</h2><small>10 Punkte pro Tagessieg · 30 Tage</small></div>
+    <div class="card-title"><h2>Rangliste</h2><button class="info-btn" data-action="points-info" aria-label="Punkte-Regeln">ⓘ Regeln</button></div>
     <div class="podium">
       ${podiumOrder.map(i => `<div class="pod pod-${i + 1}">
         ${storyAvatar(top[i], 'lg ' + medals[i])}
@@ -869,11 +925,11 @@ function viewBattle() {
       ${tr.map((x, i) => `<li class="${x.p.me ? 'me' : ''}">
         <span class="rk num">${i + 1}</span>${storyAvatar(x.p)}
         <div class="who"><div class="nm">${pname(x.p)}${flame(x.p)}</div><div class="bar"><i style="transform:scaleX(${clamp(pctOf(x.d) / 100, 0, 1)})"></i></div></div>
-        <div class="kc num"><b>${fmt(x.d.kcal)}</b><small>${fmt(pctOf(x.d))} %</small></div>
+        <div class="kc num"><b>${fmt(x.d.kcal)}</b><small>${fmt(pctOf(x.d))} %</small></div>${ptsPill(tPts.get(x.p.id))}
       </li>`).join('')}
-      ${without.map(p => `<li class="idle"><span class="rk">–</span>${storyAvatar(p)}<div class="who"><div class="nm">${pname(p)}</div></div><div class="kc"><small>noch nichts</small></div></li>`).join('')}
+      ${without.map(p => `<li class="idle"><span class="rk">–</span>${storyAvatar(p)}<div class="who"><div class="nm">${pname(p)}</div></div><div class="kc"><small>noch nichts</small></div>${ptsPill(tPts.get(p.id))}</li>`).join('')}
     </ul>
-    <p class="muted small" style="margin:10px 0 0">Um 0 Uhr steht der Tagessieger fest und bekommt 10 Punkte.</p>
+    <p class="muted small" style="margin:10px 0 0">Stand jetzt – um 0 Uhr wird abgerechnet: Ziel erreicht +10 / +5 / +3 / +1, verfehlt −3. <button class="link small" data-action="points-info">Regeln</button></p>
   </section>`;
 
   const hist = [];
@@ -883,7 +939,8 @@ function viewBattle() {
     ${hist.length ? hist.map(h => `<div class="hday">
       <div class="d">${weekday(h.k)}<small>${shortDate(h.k)}</small></div>
       <div class="w"><b>👑 ${h.r[0].p.me ? 'Du' : esc(h.r[0].p.name)}</b>
-        <small class="num">${h.r.map(x => `${esc(x.p.name)} ${fmt(x.d.kcal)}`).join(' · ')}</small></div>
+        <small class="num">${h.r.map(x => `${esc(x.p.name)} ${fmt(x.d.kcal)}`).join(' · ')}</small>
+        <div class="hpts">${[...dayPoints(players, h.k)].map(([id, v]) => `<span>${esc(players.find(p => p.id === id)?.me ? 'Du' : players.find(p => p.id === id)?.name || '')} ${ptsPill(v)}</span>`).join('')}</div></div>
     </div>`).join('') : '<p class="hint">Noch keine abgeschlossenen Tage.</p>'}
   </section>` : '';
 
@@ -3181,6 +3238,7 @@ document.addEventListener('click', e => {
     case 'pg-edit': openProgressSheet(el.dataset.id); break;
     case 'pg-open': openPhotoFull(el.dataset.id); break;
     case 'pg-compare': openProgressCompare(); break;
+    case 'points-info': openPointsInfo(); break;
     case 'chat': openChat(); break;
     case 'badge': openBadgeCard(el.dataset.badge); break;
     case 'toggle-meal': {

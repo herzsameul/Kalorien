@@ -974,3 +974,20 @@ html.kb-open .quick-emojis { display: none; }
 .v-quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .v-quick .pill { padding: 9px 0; font-size: 14px; text-align: center; }
 .v-done { justify-self: center; font-weight: 700; }
+
+/* ---------- Battle: Punkte pro Runde + Regeln ---------- */
+.pts-pill { display: inline-block; flex: none; font-size: 12px; font-weight: 800; padding: 3px 8px; border-radius: 99px; background: var(--card-2); color: var(--text-2); }
+.pts-pill.plus { color: var(--green); background: rgba(48,209,88,.15); }
+.pts-pill.minus { color: var(--danger); background: rgba(255,69,58,.15); }
+.live li .pts-pill { margin-left: 2px; min-width: 38px; text-align: center; }
+.neg { color: var(--danger); }
+.my-round { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 13px; color: var(--text-2); }
+.info-btn { font-size: 13px; font-weight: 700; color: var(--text-2); background: var(--card-2); padding: 5px 10px; border-radius: 99px; transition: transform .15s var(--spring); }
+.info-btn:active { transform: scale(.94); }
+.hpts { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 5px; }
+.hpts span { font-size: 12px; color: var(--text-2); display: inline-flex; align-items: center; gap: 4px; }
+.rules p { margin: 0 0 12px; line-height: 1.45; }
+.rules-list { list-style: none; margin: 0 0 14px; padding: 0; background: var(--card-2); border-radius: 14px; }
+.rules-list li { display: flex; justify-content: space-between; align-items: center; padding: 11px 14px; border-top: 1px solid var(--line); font-weight: 600; }
+.rules-list li:first-child { border-top: 0; }
+.rules-list .pts-pill { font-size: 14px; }
