@@ -170,17 +170,59 @@ h2{font:600 20px/1.1 Unbounded,sans-serif;letter-spacing:-.02em;margin:0 0 14px}
 </div>
 </section>
 
+<!-- ============ CLEAN ============ -->
+<section class="view" id="vClean">
+<style>
+#cHero{background:linear-gradient(160deg,#143028,#0e1714 70%);border-color:#24453a;padding-bottom:16px}
+#cN{font-size:clamp(84px,27vw,124px);margin-top:10px}
+#cT{font:300 18px "Lexend Exa",sans-serif;margin-top:6px}
+#cS{font:600 12px Unbounded,sans-serif;color:var(--g3);margin-top:8px;text-transform:uppercase;letter-spacing:.04em}
+#cGoal{width:100%;margin-top:16px;font:16px Inter,sans-serif;color:var(--ink);background:#0008;border:1px solid #ffffff1a;border-radius:14px;padding:12px 14px}
+#cGoal::placeholder{color:#8fa89c}
+.ask{margin:20px 0 22px}
+.ask h3{font:600 18px Unbounded,sans-serif;letter-spacing:-.02em;margin:0 0 12px}
+.yn{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.yn button{min-height:64px;border-radius:20px;font:600 15px Unbounded,sans-serif;border:2px solid transparent;transition:transform .15s}
+.yn button:active{transform:scale(.97)}
+.yes{background:#1f4a36;color:var(--g3)}.no{background:#3a1a16;color:#ff9a8a}
+.yes.on{background:var(--g3);color:#0b1a10}.no.on{background:var(--red);color:#fff}
+#askMsg{color:var(--mute);font-size:14px;margin:10px 0 0;min-height:20px}
+</style>
+<header><div class="brand">clean<span>.</span></div><div class="yr"><button id="cyPrev" aria-label="Vorheriges Jahr">‹</button><span id="cyLab"></span><button id="cyNext" aria-label="Nächstes Jahr">›</button></div></header>
+<div class="card" id="cHero">
+  <div class="cap">Clean-Serie</div>
+  <div class="num" id="cN">0</div>
+  <div id="cT">Tage clean</div>
+  <div id="cS"></div>
+  <input id="cGoal" maxlength="40" placeholder="Wovon clean? (optional)" aria-label="Wovon clean?">
+</div>
+<div class="ask">
+  <h3 id="askT">Warst du heute clean?</h3>
+  <div class="yn"><button class="yes" id="yesBtn">Ja, clean</button><button class="no" id="noBtn">Nein</button></div>
+  <p id="askMsg"></p>
+</div>
+<div class="card">
+  <div class="calt"><h1 id="cTitle">clean-kalender</h1></div>
+  <div id="ccal"></div>
+  <div class="since" id="cSince"></div>
+  <div class="legend"><span><i class="c3"></i>clean</span><span><i class="c0"></i>nicht clean</span><span class="nt"><i></i>nicht erfasst</span></div>
+  <div class="stats" id="cStats"></div>
+  <div class="thumbs" id="cThumbs"></div>
+</div>
+</section>
+
 </div>
 
 <!-- ============ UNTERE LEISTE ============ -->
 <style>
 nav{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 12px);z-index:10;display:flex;gap:6px;padding:6px;border-radius:999px;background:#17142299;border:1px solid #ffffff1a;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
-nav button{display:flex;align-items:center;gap:8px;padding:0 20px;min-height:50px;border-radius:999px;color:var(--mute);font-weight:600;font-size:14px;transition:background .2s,color .2s}
+nav button{display:flex;align-items:center;gap:8px;padding:0 15px;min-height:50px;border-radius:999px;color:var(--mute);font-weight:600;font-size:14px;white-space:nowrap;transition:background .2s,color .2s}
 nav button.on{background:#2a2638;color:var(--ink)}
 </style>
 <nav>
   <button class="on" data-v="vToday"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M20 15.5A8.5 8.5 0 0 1 8.5 4a8.5 8.5 0 1 0 11.5 11.5z"/></svg>Heute</button>
   <button data-v="vNights"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="5" r="2.2"/><circle cx="12" cy="5" r="2.2"/><circle cx="19" cy="5" r="2.2"/><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/><circle cx="5" cy="19" r="2.2"/><circle cx="12" cy="19" r="2.2"/><circle cx="19" cy="19" r="2.2"/></svg>Nächte</button>
+  <button data-v="vClean"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16.5 9.5"/></svg>Clean</button>
 </nav>
 
 <!-- ============ NACHT-MODUS ============ -->
@@ -245,6 +287,15 @@ input[type=date],input[type=time]{width:100%;margin-top:6px;font:16px Inter,sans
   </div>
 </div>
 
+<!-- ============ CLEAN-TAG ============ -->
+<div id="csheet" role="dialog" aria-label="Tag bearbeiten" style="position:fixed;inset:0;z-index:30;display:none;align-items:flex-end;justify-content:center;background:#000a">
+  <div class="sh">
+    <h2 id="cshT">Tag</h2>
+    <div class="yn" style="margin-top:8px"><button class="yes" id="cYes">Clean</button><button class="no" id="cNo">Nicht clean</button></div>
+    <div class="btns"><button class="del" id="cDel">Eintrag löschen</button><button class="ghost" id="cClose" style="flex:1">Abbrechen</button></div>
+  </div>
+</div>
+
 <script>
 {
 const $=s=>document.querySelector(s);
@@ -297,23 +348,23 @@ function renderWeek(){
 
 /* ---- Schlafkalender ---- */
 function dotCls(id,t){const n=nights[id];return n?col(n):(id>t?'f':'e')}
-function halfYear(h){
-  const t=today(),first=new Date(year,h*6,1),last=new Date(year,h*6+6,0);
+function halfYear(h,y=year,fn=dotCls){
+  const t=today(),first=new Date(y,h*6,1),last=new Date(y,h*6+6,0);
   const gs=new Date(first);gs.setDate(gs.getDate()-(first.getDay()+6)%7);
   const W=Math.ceil(((last-gs)/864e5+1)/7);
   let lab='',cells='';
-  for(let m=h*6;m<h*6+6;m++){const c=Math.floor((new Date(year,m,1)-gs)/864e5/7)+1;lab+=`<span style="grid-column:${c}/span ${Math.max(1,Math.min(4,W-c+1))};grid-row:1">${MON[m]}</span>`}
+  for(let m=h*6;m<h*6+6;m++){const c=Math.floor((new Date(y,m,1)-gs)/864e5/7)+1;lab+=`<span style="grid-column:${c}/span ${Math.max(1,Math.min(4,W-c+1))};grid-row:1">${MON[m]}</span>`}
   for(let i=0;i<W*7;i++){const d=new Date(gs);d.setDate(gs.getDate()+i);
     if(d<first||d>last){cells+='<span></span>';continue}
-    const id=ymd(d);cells+=`<button class="d ${dotCls(id,t)}${id===t?' sel':''}" data-d="${id}" aria-label="${dl(id)}"></button>`}
+    const id=ymd(d);cells+=`<button class="d ${fn(id,t)}${id===t?' sel':''}" data-d="${id}" aria-label="${dl(id)}"></button>`}
   const g=`grid-template-columns:repeat(${W},minmax(0,1fr))`;
   return `<div class="hy"><div class="ml" style="${g}">${lab}</div><div class="yg" style="${g}">${cells}</div></div>`;
 }
-function monthView(){
-  const t=today(),first=new Date(year,month,1),off=(first.getDay()+6)%7,days=new Date(year,month+1,0).getDate();
+function monthView(y=year,month0=month,fn=dotCls){
+  const t=today(),first=new Date(y,month0,1),off=(first.getDay()+6)%7,days=new Date(y,month0+1,0).getDate();
   let h=['Mo','Di','Mi','Do','Fr','Sa','So'].map(w=>`<div class="wd">${w}</div>`).join('')+'<span></span>'.repeat(off);
-  for(let d=1;d<=days;d++){const id=ymd(new Date(year,month,d));
-    h+=`<button class="md ${dotCls(id,t)}${id===t?' t':''}" data-d="${id}" aria-label="${dl(id)}">${d}</button>`}
+  for(let d=1;d<=days;d++){const id=ymd(new Date(y,month0,d));
+    h+=`<button class="md ${fn(id,t)}${id===t?' t':''}" data-d="${id}" aria-label="${dl(id)}">${d}</button>`}
   return `<div class="mg">${h}</div><div style="height:14px"></div>`;
 }
 function range(){
@@ -370,7 +421,7 @@ function renderNight(){
     $('#nEl').textContent=fmt(now-active.start);$('#nSince').textContent='seit '+hm(active.start)+' · Gute Nacht'};
   up();tk=setInterval(up,1000);
 }
-function render(){renderTop();renderWeek();renderCal();renderStreak();renderList();renderNight()}
+function render(){renderTop();renderWeek();renderCal();renderStreak();renderList();renderNight();if(typeof renderClean==='function')renderClean()}
 
 function put(n){nights[n.id]=n;LS.set(KN,nights);render()}
 function del(id){delete nights[id];LS.set(KN,nights);render()}
@@ -417,15 +468,67 @@ $('#mS').onclick=()=>{mode='s';$('#mS').classList.add('on');$('#mH').classList.r
 $('#yPrev').onclick=()=>{year--;month=null;renderCal()};
 $('#yNext').onclick=()=>{year++;month=null;renderCal()};
 
+
+/* ---- Clean ---- */
+const KC='schlummer.clean.v1',KG='schlummer.cleangoal.v1';
+let clean=LS.get(KC,{}),cYear=new Date().getFullYear(),cMonth=null,cEdit=null;
+const cCls=(id,t)=>id in clean?(clean[id]?'c3':'c0'):(id>t?'f':'e');
+function cStreak(){
+  let d=today();if(!(d in clean))d=addD(d,-1);let n=0,start=d;
+  while(clean[d]===1){n++;start=d;d=addD(d,-1)}
+  let best=0,run=0,prev=null;
+  for(const k of Object.keys(clean).sort()){if(clean[k]===1){run=prev&&addD(prev,1)===k&&clean[prev]===1?run+1:1;best=Math.max(best,run)}prev=k}
+  return [n,start,best];
+}
+function renderClean(){
+  const t=today(),[n,start,best]=cStreak(),g=LS.get(KG,'');
+  if(document.activeElement!==$('#cGoal'))$('#cGoal').value=g;
+  $('#cN').textContent=n;
+  $('#cT').textContent=(n===1?'Tag clean':'Tage clean')+(g?' – '+g:'');
+  $('#cS').textContent=n?`Seit ${dShort(start)} · `+(n>=best?'deine beste Serie':`Rekord: ${best} Tage`):(best?`Rekord: ${best} Tage · heute neu starten`:'Starte heute deine Serie');
+  const v=clean[t];
+  $('#yesBtn').classList.toggle('on',v===1);$('#noBtn').classList.toggle('on',v===0);
+  $('#askT').textContent=v===undefined?'Warst du heute clean?':'Heute eingetragen';
+  $('#cyLab').textContent=cYear;
+  $('#cTitle').textContent=cMonth===null?'clean-kalender':MONL[cMonth].toLowerCase();
+  $('#ccal').innerHTML=cMonth===null?halfYear(0,cYear,cCls)+halfYear(1,cYear,cCls):monthView(cYear,cMonth,cCls);
+  const keys=Object.keys(clean).sort();
+  const inR=cMonth===null?keys:keys.filter(k=>k.slice(0,7)===`${cYear}-${pad(cMonth+1)}`);
+  const ok=inR.filter(k=>clean[k]===1).length;
+  $('#cSince').innerHTML=keys.length?`Seit ${dShort(keys[0])} ${keys[0].slice(0,4)} · <b>${keys.length} ${keys.length===1?'Tag':'Tage'} erfasst</b>`:'Noch keine Tage erfasst';
+  $('#cStats').innerHTML=`<span>Clean<b>${ok}</b><small>${ok===1?'Tag':'Tage'}</small></span><span>Quote<b>${inR.length?Math.round(ok/inR.length*100):0}%</b></span><span>Beste Serie<b>${best}</b></span>`;
+  const now=new Date(),lastM=cYear<now.getFullYear()?11:cYear>now.getFullYear()?-1:now.getMonth();let h='';
+  for(let m=0;m<=lastM;m++){const off=(new Date(cYear,m,1).getDay()+6)%7,days=new Date(cYear,m+1,0).getDate();let gg='<span></span>'.repeat(off);
+    for(let d=1;d<=days;d++){const id=ymd(new Date(cYear,m,d));gg+=`<i class="${id in clean?(clean[id]?'c3':'c0'):''}"></i>`}
+    h+=`<button class="th${cMonth===m?' on':''}" data-m="${m}"><div class="tg">${gg}</div>${MON[m]}</button>`}
+  h+=`<button class="th${cMonth===null?' on':''}" data-m="all"><div class="all">${keys.slice(-12).map(k=>`<i class="${clean[k]?'c3':'c0'}"></i>`).join('')||'<i style="background:#ffffff18"></i>'.repeat(12)}</div>Gesamt</button>`;
+  const el=$('#cThumbs');el.innerHTML=h;const on=el.querySelector('.on');if(on)el.scrollLeft=on.offsetLeft-el.clientWidth+on.offsetWidth+20;
+}
+function setClean(id,v){if(v===null)delete clean[id];else clean[id]=v;LS.set(KC,clean);renderClean()}
+$('#yesBtn').onclick=()=>{const t=today();setClean(t,1);const n=cStreak()[0];$('#askMsg').textContent=n>1?`Stark – Tag ${n} am Stück!`:'Stark – Tag 1. Weiter so!'};
+$('#noBtn').onclick=()=>{setClean(today(),0);$('#askMsg').textContent='Kein Problem. Morgen ist ein neuer Tag – deine beste Serie bleibt gespeichert.'};
+$('#cGoal').oninput=e=>{LS.set(KG,e.target.value.trim());const g=e.target.value.trim(),n=cStreak()[0];$('#cT').textContent=(n===1?'Tag clean':'Tage clean')+(g?' – '+g:'')};
+const cClose=()=>$('#csheet').style.display='none';
+$('#ccal').addEventListener('click',e=>{const b=e.target.closest('[data-d]');if(!b||b.dataset.d>today())return;cEdit=b.dataset.d;$('#cshT').textContent=dl(cEdit);
+  $('#cYes').classList.toggle('on',clean[cEdit]===1);$('#cNo').classList.toggle('on',clean[cEdit]===0);$('#cDel').style.display=cEdit in clean?'':'none';$('#csheet').style.display='flex'});
+$('#cYes').onclick=()=>{setClean(cEdit,1);cClose()};
+$('#cNo').onclick=()=>{setClean(cEdit,0);cClose()};
+$('#cDel').onclick=()=>{setClean(cEdit,null);cClose()};
+$('#cClose').onclick=cClose;
+$('#csheet').addEventListener('click',e=>{if(e.target.id==='csheet')cClose()});
+$('#cThumbs').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(!b)return;cMonth=b.dataset.m==='all'?null:+b.dataset.m;renderClean()});
+$('#cyPrev').onclick=()=>{cYear--;cMonth=null;renderClean()};
+$('#cyNext').onclick=()=>{cYear++;cMonth=null;renderClean()};
+
 /* ---- Navigation ---- */
 function show(v){document.querySelectorAll('.view').forEach(x=>x.classList.toggle('on',x.id===v));
-  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));scrollTo(0,0);if(v==='vNights')renderThumbs()}
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));scrollTo(0,0);if(v==='vNights')renderThumbs();if(v==='vClean'){$('#askMsg').textContent='';renderClean()}}
 document.querySelector('nav').addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(b)show(b.dataset.v)});
 $('#backBtn').onclick=()=>{if(month!==null){month=null;renderCal()}else show('vToday')};
 
 /* ---- Backup ---- */
 $('#expBtn').onclick=()=>{
-  const blob=new Blob([JSON.stringify({app:'schlummer',v:1,nights},null,1)],{type:'application/json'});
+  const blob=new Blob([JSON.stringify({app:'schlummer',v:2,nights,clean,cleanGoal:LS.get(KG,'')},null,1)],{type:'application/json'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='schlummer-backup-'+today()+'.json';
   document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
   $('#bkMsg').textContent='Backup gespeichert.';
@@ -433,11 +536,13 @@ $('#expBtn').onclick=()=>{
 $('#impIn').onchange=async e=>{const f=e.target.files[0];if(!f)return;
   try{const d=JSON.parse(await f.text()),src=d.nights||d;let c=0;
     for(const [k,n] of Object.entries(src))if(n&&/^\d{4}-\d{2}-\d{2}$/.test(k)&&n.end>n.start){nights[k]={id:k,start:+n.start,end:+n.end,wake:+n.wake||0,feel:+n.feel||3};c++}
+    if(d.clean)for(const [k,v] of Object.entries(d.clean))if(/^\d{4}-\d{2}-\d{2}$/.test(k)&&(v===0||v===1))clean[k]=v;
+    if(typeof d.cleanGoal==='string')LS.set(KG,d.cleanGoal);LS.set(KC,clean);
     LS.set(KN,nights);render();$('#bkMsg').textContent=`${c} Nächte geladen.`;
   }catch(err){$('#bkMsg').textContent='Die Datei konnte nicht gelesen werden.'}
   e.target.value='';
 };
-document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){close();cClose()}});
 document.addEventListener('gesturestart',e=>e.preventDefault());
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)render()});
 
