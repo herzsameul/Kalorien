@@ -1,0 +1,1142 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keramikkuss – Handgemachte Keramik</title>
+<style>
+:root{
+  --ink:#1d1d1d; --muted:#6b6b6b; --line:#e4e4e4; --bg:#fff; --dark:#1e1e1e; --card:#2a2a2a;
+  --serif:Georgia,'Times New Roman',serif; --sans:Arial,Helvetica,sans-serif; --logo:Georgia,'Times New Roman',serif;
+}
+@font-face{font-family:Hand;src:url(__ASSET_hand__)}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{font-family:var(--sans);color:var(--ink);background:var(--bg);font-weight:400;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+img,svg{display:block}
+
+/* ---------- Header ---------- */
+header{position:sticky;top:0;z-index:50;background:#fff;border-bottom:1px solid #f0f0f0}
+.bar{height:74px;display:flex;align-items:center;justify-content:space-between;padding:0 32px;gap:24px}
+.logo{font-family:var(--logo);font-size:25px;letter-spacing:.2px;white-space:nowrap}
+nav.main{display:flex;gap:2px;height:100%}
+nav.main>.item{position:static;display:flex;align-items:center;height:100%}
+nav.main>.item>a{font-size:13.5px;letter-spacing:.6px;padding:6px 4px;position:relative;white-space:nowrap}
+nav.main>.item>a::after{content:"";position:absolute;left:4px;right:4px;bottom:0;height:1px;background:var(--ink);transform:scaleX(0);transition:transform .25s}
+nav.main>.item:hover>a::after,nav.main>.item>a.active::after{transform:scaleX(1)}
+.icons{display:flex;gap:22px;align-items:center}
+.icons button{position:relative;width:24px;height:24px}
+.icons svg{width:22px;height:22px;stroke:var(--ink);fill:none;stroke-width:1.6}
+.badge{position:absolute;top:-10px;right:-7px;font-size:10px}
+.burger{display:none}
+
+/* Dropdown (Unterpunkte) */
+.drop{position:absolute;left:0;right:0;top:74px;background:#fff;border-top:1px solid #f0f0f0;border-bottom:1px solid var(--line);
+  box-shadow:0 18px 30px -24px rgba(0,0,0,.25);opacity:0;visibility:hidden;transform:translateY(-6px);transition:.22s;padding:28px 32px 32px}
+nav.main>.item:hover .drop,nav.main>.item:focus-within .drop{opacity:1;visibility:visible;transform:none}
+.drop-inner{max-width:1180px;margin:0 auto;display:flex;gap:40px}
+.drop-title{min-width:190px}
+.drop-title h4{font-family:var(--serif);font-weight:400;font-size:26px;margin-bottom:10px}
+.drop-title a{font-size:13px;border-bottom:1px solid var(--ink);padding-bottom:2px}
+.drop-grid{flex:1;display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:18px 22px}
+.drop-grid a{display:flex;flex-direction:column;align-items:center;gap:8px;font-size:13.5px;text-align:center}
+.drop-grid a .th{width:100%;aspect-ratio:4/3;background:#fafafa;display:flex;align-items:center;justify-content:center;transition:background .2s}
+.drop-grid a:hover .th{background:#f1f1f1}
+.drop-grid a:hover span{text-decoration:underline;text-underline-offset:3px}
+.drop-grid .th svg{width:80%;height:80%}
+
+/* ---------- Allgemein ---------- */
+main{min-height:70vh}
+.page-head{text-align:center;padding:26px 20px 8px}
+.page-head h1{font-family:var(--sans);font-weight:400;font-size:23px;letter-spacing:.3px}
+.page-head .script,.page-head .hand{font:30px Hand,cursive;line-height:1;margin-bottom:4px;display:block}
+.ul-link{display:inline-block;font-size:14px;margin-top:14px;border-bottom:1px solid currentColor;padding-bottom:2px}
+.crumbs{font-size:12px;color:var(--muted);padding:18px 32px 0;letter-spacing:.3px}
+.crumbs a:hover{color:var(--ink)}
+.subnav{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;padding:18px 20px 0}
+.subnav a{font-size:13px;border:1px solid var(--line);padding:7px 14px;transition:.2s}
+.subnav a:hover,.subnav a.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+
+/* Kollektionen-Raster (hell, Skizzen) */
+.coll{display:grid;grid-template-columns:repeat(4,1fr);gap:50px 40px;padding:50px 40px 70px;max-width:1280px;margin:0 auto}
+.coll a{display:flex;flex-direction:column;align-items:center;text-align:center}
+.coll .pic{width:100%;aspect-ratio:3/2;display:flex;align-items:center;justify-content:center;transition:transform .35s}
+.coll .pic svg{width:100%;height:100%}
+.coll a:hover .pic{transform:scale(1.04)}
+.coll h3{font-family:var(--serif);font-weight:400;font-size:27px;line-height:1.1;margin-top:22px;max-width:260px}
+.coll .cnt{font-size:12px;color:var(--muted);margin-top:6px;letter-spacing:.4px}
+
+/* Dunkler Atelier-Bereich */
+.dark{background:var(--dark);color:#fff;padding:22px 0 40px}
+.dark .page-head{padding-top:12px}
+.atel{display:grid;grid-template-columns:repeat(3,1fr);gap:38px;padding:44px 24px 10px;max-width:1300px;margin:0 auto}
+.atel a{display:flex;flex-direction:column;align-items:center}
+.atel .pic{width:100%;aspect-ratio:4/5;background:var(--card);display:flex;align-items:center;justify-content:center;overflow:hidden}
+.atel .pic svg{width:100%;height:100%;transition:transform .5s}
+.atel a:hover .pic svg{transform:scale(1.04)}
+.atel h3{font-family:var(--serif);font-weight:400;font-size:19px;margin-top:20px}
+.atel .ul-link{margin-top:12px;font-size:14px;color:#ddd}
+.dark .center{text-align:center;padding-top:24px}
+
+/* Produktliste */
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:44px 30px;padding:40px 40px 80px;max-width:1280px;margin:0 auto}
+.card{display:flex;flex-direction:column}
+.card .pic{position:relative;aspect-ratio:1;background:#f7f7f6;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.card .pic svg{width:78%;height:78%;transition:transform .4s}
+.card:hover .pic svg{transform:scale(1.06)}
+.card .tag{position:absolute;top:10px;left:10px;background:var(--ink);color:#fff;font-size:11px;padding:4px 8px}
+.card .quick{position:absolute;left:10px;right:10px;bottom:10px;background:#fff;font-size:13px;padding:10px;text-align:center;opacity:0;transform:translateY(8px);transition:.25s}
+.card:hover .quick{opacity:1;transform:none}
+.card .quick:hover{background:var(--ink);color:#fff}
+.card .type{font-size:12px;color:var(--muted);margin-top:14px}
+.card h3{font-family:var(--serif);font-weight:400;font-size:19px;line-height:1.25;margin-top:4px}
+.card .price{font-size:14px;margin-top:6px}
+.sortbar{max-width:1280px;margin:0 auto;padding:26px 40px 0;display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--muted);border-bottom:1px solid var(--line);padding-bottom:14px}
+.sortbar select{font:inherit;border:0;color:var(--ink);background:none;cursor:pointer}
+.empty{text-align:center;color:var(--muted);padding:60px 20px}
+
+/* Produktseite */
+.pdp{display:grid;grid-template-columns:1.1fr 1fr;gap:60px;max-width:1280px;margin:0 auto;padding:30px 40px 60px;align-items:start}
+.pdp .gallery{position:sticky;top:100px}
+.pdp .main-img{aspect-ratio:1;display:flex;align-items:center;justify-content:center}
+.pdp .main-img svg{width:72%;height:72%}
+.thumbs{display:flex;gap:10px;justify-content:center;margin-top:10px}
+.thumbs button{width:64px;height:64px;background:#f7f7f6;border:1px solid transparent;display:flex;align-items:center;justify-content:center}
+.thumbs button.on{border-color:var(--ink)}
+.thumbs svg{width:80%;height:80%}
+.info{max-width:470px;padding-top:70px}
+.info .top{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:12px;font-size:13px;color:var(--muted)}
+.pill{background:var(--ink);color:#fff;font-size:12.5px;padding:5px 10px}
+.info h1{font-family:var(--serif);font-weight:400;font-size:35px;line-height:1.15;margin:26px 0 22px}
+.info .price{font-size:16px}
+.info .tax{font-size:13px;margin-top:22px;padding-bottom:20px;border-bottom:1px solid var(--line)}
+.info .tax a{border-bottom:1px solid var(--ink);padding-bottom:3px}
+.row{display:flex;align-items:center;padding:28px 0;border-bottom:1px solid var(--line);font-size:14px}
+.row .k{width:128px;font-size:11px;color:var(--muted)}
+.row input{flex:1;border:1px solid var(--line);padding:10px 12px;font:inherit;font-size:14px}
+.row input:focus{outline:none;border-color:var(--ink)}
+.qty{display:inline-flex;align-items:center;border:1px solid var(--line);height:50px;margin-top:30px}
+.qty button{width:44px;height:100%;display:flex;align-items:center;justify-content:center}
+.qty svg{width:14px;height:14px;stroke:var(--ink);fill:none;stroke-width:2}
+.qty span{width:30px;text-align:center;font-size:15px}
+.btn{display:flex;justify-content:center;align-items:center;gap:8px;width:100%;max-width:376px;height:50px;background:var(--ink);color:#fff;font-size:14.5px;margin-top:16px;transition:background .2s}
+.btn:hover{background:#3a3a3a}
+.btn b{font-weight:400;font-size:16px}
+.acc{border-top:1px solid var(--line);margin-top:22px}
+.acc button{display:flex;align-items:center;gap:12px;padding:16px 0;font-size:15px}
+.acc .x{display:inline-block;transition:transform .25s;transform:rotate(45deg);font-size:18px;line-height:1;font-weight:300}
+.acc.open .x{transform:none}
+.acc .body{display:none;font-size:13.5px;line-height:1.8;padding-bottom:16px}
+.acc.open .body{display:block}
+.related{max-width:1280px;margin:0 auto;padding:10px 40px 0}
+.related h2{font-family:var(--serif);font-weight:400;font-size:28px;text-align:center;border-top:1px solid var(--line);padding-top:40px}
+.related .grid{padding-top:30px}
+
+/* Infoseiten (Töpferei Waal) */
+.story{max-width:1100px;margin:0 auto;display:grid;grid-template-columns:1fr 1fr;gap:60px;padding:40px 40px 80px;align-items:center}
+.story .pic{aspect-ratio:1;background:#f7f7f6;display:flex;align-items:center;justify-content:center}
+.story .pic svg{width:80%;height:80%}
+.story h2{font-family:var(--serif);font-weight:400;font-size:34px;margin-bottom:18px}
+.story p{font-size:15px;line-height:1.85;color:#333;margin-bottom:14px}
+.story .btn{max-width:260px}
+
+/* Footer */
+footer{background:#fafafa;border-top:1px solid var(--line);padding:50px 40px 90px;font-size:13px}
+.fcols{max-width:1180px;margin:0 auto;display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr;gap:30px}
+footer h5{font-family:var(--serif);font-size:18px;font-weight:400;margin-bottom:12px}
+footer li{list-style:none;margin:7px 0;color:#444}
+footer li a:hover{text-decoration:underline}
+footer .logo{font-size:22px;margin-bottom:10px;display:block}
+footer p{color:#555;line-height:1.7}
+.news{display:flex;margin-top:14px;max-width:300px}
+.news input{flex:1;border:1px solid #ccc;padding:9px 10px;font:inherit;background:#fff}
+.news button{background:var(--ink);color:#fff;padding:0 14px}
+
+/* Musik-Button */
+.song{position:fixed;left:22px;bottom:22px;z-index:40;display:flex;align-items:center;gap:10px;background:rgba(70,70,70,.92);color:#fff;font-size:13px;padding:11px 16px;border:1px solid rgba(255,255,255,.35)}
+.song svg{width:16px;height:16px;stroke:#fff;fill:none;stroke-width:1.5}
+.song.on{background:var(--ink)}
+.song .eq{display:none;gap:2px;align-items:flex-end;height:12px}
+.song.on .eq{display:flex}
+.song .eq i{width:2px;background:#fff;animation:eq .8s infinite ease-in-out}
+.song .eq i:nth-child(2){animation-delay:.2s}.song .eq i:nth-child(3){animation-delay:.4s}
+@keyframes eq{0%,100%{height:3px}50%{height:12px}}
+
+/* Warenkorb */
+.shade{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:60;opacity:0;visibility:hidden;transition:.25s}
+.shade.on{opacity:1;visibility:visible}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(420px,100%);background:#fff;z-index:70;transform:translateX(100%);transition:transform .3s;display:flex;flex-direction:column}
+.drawer.on{transform:none}
+.drawer .hd{display:flex;justify-content:space-between;align-items:center;padding:22px 24px;border-bottom:1px solid var(--line)}
+.drawer .hd h3{font-family:var(--serif);font-weight:400;font-size:24px}
+.drawer .items{flex:1;overflow:auto;padding:8px 24px}
+.ci{display:grid;grid-template-columns:76px 1fr auto;gap:14px;padding:16px 0;border-bottom:1px solid var(--line);align-items:center}
+.ci .th{width:76px;height:76px;background:#f7f7f6;display:flex;align-items:center;justify-content:center}
+.ci .th svg{width:80%;height:80%}
+.ci h4{font-family:var(--serif);font-weight:400;font-size:16px;line-height:1.25}
+.ci small{color:var(--muted);font-size:12px;display:block;margin-top:3px}
+.ci .mini{display:inline-flex;border:1px solid var(--line);margin-top:8px;font-size:13px}
+.ci .mini button{width:26px;height:26px}
+.ci .mini span{width:24px;text-align:center;line-height:26px}
+.ci .rm{font-size:12px;color:var(--muted);text-decoration:underline}
+.drawer .ft{padding:20px 24px;border-top:1px solid var(--line)}
+.drawer .sum{display:flex;justify-content:space-between;font-size:15px;margin-bottom:6px}
+.drawer .ft small{color:var(--muted);font-size:12px}
+.drawer .btn{max-width:none}
+.close{font-size:26px;font-weight:300;line-height:1}
+
+/* Suche */
+.search{position:fixed;top:0;left:0;right:0;background:#fff;z-index:70;padding:26px 32px;transform:translateY(-110%);transition:transform .3s;box-shadow:0 10px 30px rgba(0,0,0,.08)}
+.search.on{transform:none}
+.search form{max-width:760px;margin:0 auto;display:flex;align-items:center;gap:14px;border-bottom:1px solid var(--ink)}
+.search input{flex:1;border:0;font:inherit;font-size:22px;padding:10px 0;font-family:var(--serif)}
+.search input:focus{outline:none}
+
+.toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,30px);background:var(--ink);color:#fff;padding:12px 20px;font-size:13.5px;z-index:90;opacity:0;transition:.3s;pointer-events:none}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+
+/* Mobile Menü */
+.mnav{position:fixed;top:0;left:0;bottom:0;width:min(360px,88%);background:#fff;z-index:70;transform:translateX(-100%);transition:transform .3s;overflow:auto;padding:20px 24px}
+.mnav.on{transform:none}
+.mnav .hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}
+.mnav details{border-bottom:1px solid var(--line)}
+.mnav summary{list-style:none;padding:15px 0;font-size:16px;display:flex;justify-content:space-between;cursor:pointer}
+.mnav summary::-webkit-details-marker{display:none}
+.mnav summary::after{content:"+";font-weight:300;font-size:20px;line-height:1}
+.mnav details[open] summary::after{content:"–"}
+.mnav details a{display:block;padding:8px 0 8px 12px;font-size:14px;color:#444}
+.mnav details a:last-child{padding-bottom:16px}
+
+@media (max-width:1180px){
+  nav.main>.item>a{font-size:12.5px;letter-spacing:.3px}
+  .bar{padding:0 20px}
+}
+@media (max-width:1020px){
+  nav.main{display:none}.burger{display:block}
+  .coll{grid-template-columns:repeat(2,1fr);gap:40px 24px;padding:36px 20px 60px}
+  .grid{grid-template-columns:repeat(2,1fr);gap:30px 16px;padding:28px 20px 60px}
+  .atel{grid-template-columns:1fr;max-width:520px}
+  .pdp,.story{grid-template-columns:1fr;gap:20px;padding:16px 20px 50px}
+  .pdp .gallery{position:static}
+  .info{padding-top:0;max-width:none}
+  .fcols{grid-template-columns:1fr 1fr}
+  .sortbar{padding-left:20px;padding-right:20px}
+  .related{padding:0 20px}
+}
+@media (max-width:520px){
+  .coll h3{font-size:21px}
+  .card h3{font-size:16px}
+  .info h1{font-size:28px}
+  .fcols{grid-template-columns:1fr}
+  .logo{font-size:21px}
+  .icons{gap:16px}
+}
+
+/* =================== Bleistift & Animationen =================== */
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:200;opacity:.035;mix-blend-mode:multiply;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>")}
+.sk{filter:url(#pencil);overflow:visible}
+a:hover .sk,.step:hover .sk,.hero-art .sk{filter:url(#boil)}
+/* Zeichnen: Linien malen sich selbst */
+.sk :is(path,ellipse,circle,rect){stroke-dasharray:1;stroke-dashoffset:1;fill-opacity:0}
+.sk text{opacity:0}
+.sk.in :is(path,ellipse,circle,rect),.item:hover .drop .sk :is(path,ellipse,circle,rect){animation:draw 2s cubic-bezier(.55,.1,.3,1) forwards,fillin .9s ease .9s forwards}
+.sk.in text,.item:hover .drop .sk text{animation:fillin .6s ease 1.2s forwards}
+@keyframes draw{to{stroke-dashoffset:0}}
+@keyframes fillin{to{fill-opacity:1;opacity:1}}
+
+/* Einblenden beim Scrollen */
+.rv{opacity:0;transform:translateY(34px);transition:opacity .9s ease,transform .9s cubic-bezier(.2,.7,.2,1);transition-delay:calc(var(--i,0)*90ms)}
+.rv.in{opacity:1;transform:none}
+
+/* Seitenwechsel */
+#app{transition:opacity .28s ease,transform .28s ease}
+#app.leave{opacity:0;transform:translateY(12px)}
+
+/* Header blendet beim Runterscrollen aus */
+#prog{position:absolute;left:0;bottom:-1px;height:2px;width:100%;background:var(--ink);transform-origin:0 50%;transform:scaleX(0)}
+
+/* Dropdown: Unterpunkte erscheinen nacheinander */
+.drop-grid a{opacity:0;transform:translateY(10px);transition:opacity .35s,transform .35s;transition-delay:calc(var(--i,0)*45ms)}
+nav.main>.item:hover .drop-grid a{opacity:1;transform:none}
+
+/* =================== Design V6 =================== */
+.hand{font:30px Hand,cursive;font-style:normal;display:block}
+.kh2{font:normal clamp(20px,2vw,34px) var(--sans);letter-spacing:.21em;text-transform:uppercase;margin:12px 0 32px}
+.klink{display:inline-block;border-bottom:1px solid;padding:6px 0;font:11px var(--sans);letter-spacing:.14em;text-transform:uppercase;cursor:pointer;transition:letter-spacing .3s}
+.klink:hover{letter-spacing:.22em}
+.page-head h1{font:normal clamp(20px,2vw,30px) var(--sans);letter-spacing:.21em;text-transform:uppercase}
+.page-head .ul-link{font:11px var(--sans);letter-spacing:.14em;text-transform:uppercase}
+nav.main>.item>a{font:13px var(--sans);letter-spacing:.2px}
+.logo{font-family:var(--logo)}
+body.home header{position:fixed;left:0;right:0;top:0;background:#fffffff7;transform:translateY(-105%);transition:transform .45s ease}
+body.home header.show{transform:none}
+
+.k-hero{position:relative;height:100vh;height:100svh;overflow:hidden;color:#fff;text-shadow:0 2px 8px #000b;text-align:center}
+.k-hero .bg{position:absolute;inset:-2%;background:linear-gradient(#0002,#0004),var(--img) center/cover;animation:kb 24s ease-in-out infinite alternate}
+@keyframes kb{from{transform:scale(1)}to{transform:scale(1.12) translate(-1.5%,-1%)}}
+.k-hero .wm{position:absolute;top:4%;left:3%;font:clamp(23px,2.1vw,38px) var(--logo);z-index:1;opacity:0;animation:fadein 1.4s ease .3s forwards}
+.k-hero h1{position:absolute;bottom:13%;left:4%;width:92%;margin:0;font:normal clamp(27px,2.6vw,51px)/1.22 var(--serif);z-index:1}
+.w{display:inline-block;overflow:hidden;vertical-align:top;padding-bottom:.12em}
+.w>span{display:inline-block;transform:translateY(110%);animation:rise 1.1s cubic-bezier(.2,.8,.2,1) forwards;animation-delay:calc(var(--i)*110ms + .5s)}
+@keyframes rise{to{transform:none}}
+@keyframes fadein{to{opacity:1}}
+.scroll-hint{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);font:10px var(--sans);letter-spacing:3px;text-transform:uppercase;display:flex;flex-direction:column;align-items:center;gap:10px;z-index:1}
+.scroll-hint i{width:1px;height:46px;background:linear-gradient(#fff 50%,transparent 0) 0 0/1px 200%;animation:drip 1.8s infinite}
+@keyframes drip{from{background-position:0 100%}to{background-position:0 -100%}}
+
+.k-film{padding:0 0 42px;text-align:center;scroll-margin-top:60px}
+.k-film video{display:block;width:100%;max-height:82vh;object-fit:contain;background:#fff;cursor:pointer}
+
+.k-dark{background:#141414;color:#fff;padding:5vw 3vw;text-align:center}
+.kgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:2vw}
+.k-dark figure{background:#fff;aspect-ratio:4/5;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.k-dark figure img{width:100%;max-height:100%;object-fit:contain;transition:transform 1.2s cubic-bezier(.2,.7,.2,1)}
+.k-dark a:hover figure img{transform:scale(1.06)}
+.k-dark h3{font:normal 17px var(--serif);margin:20px auto 10px;text-transform:uppercase;letter-spacing:.1em}
+
+.k-split{display:grid;grid-template-columns:1fr 1fr;align-items:center;padding:3vw 7vw;min-height:40vw;text-align:center;gap:3vw}
+.k-split figure{width:82%;margin:auto;mix-blend-mode:multiply}
+.k-split figure img,.k-split figure svg{width:100%;display:block}
+.k-split p{line-height:2;margin:22px auto 28px;font-size:16px}
+.wipe{clip-path:inset(0 100% 0 0);transition:clip-path 2s cubic-bezier(.65,0,.25,1)}
+.wipe.in{clip-path:inset(-2% -2% -2% -2%)}
+.k-split figure:hover img,.k-split figure:hover svg,.k-journal a:hover figure>*{filter:url(#wobble)}
+
+.k-cer{padding:4vw 3vw;text-align:center}
+.cer3{display:grid;grid-template-columns:repeat(3,1fr);gap:1.5vw;max-width:1500px;margin:0 auto}
+.cer3 a{display:block;transition:transform .6s cubic-bezier(.2,.7,.2,1)}
+.cer3 a:hover{transform:translateY(-10px)}
+.cer3 svg{width:100%;display:block}
+
+.k-journal{padding:6vw 5vw;text-align:center}
+.k-journal .kgrid{grid-template-columns:repeat(4,1fr);margin:2vw 0 3vw}
+.k-journal figure{overflow:hidden;aspect-ratio:1;display:flex;align-items:center;justify-content:center}
+.k-journal figure>*{width:100%;height:100%;object-fit:contain;transition:transform .8s cubic-bezier(.2,.7,.2,1)}
+.k-journal a:hover figure>*{transform:scale(1.06)}
+.k-journal h3{font:normal 22px var(--serif);margin-top:14px}
+.k-journal p{font-size:14px;line-height:1.6;margin:14px auto 0;color:#444;max-width:300px}
+
+.k-foot{background:linear-gradient(#111c,#111b),url(__ASSET_werkstatt-dunkel__) center/cover;color:#fff;text-align:left;padding:6vw 5vw 2vw}
+.k-end{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:4vw;font:14px/2 var(--sans)}
+.k-end b{display:block;margin-bottom:12px}
+.k-end a:hover,.k-end .lg:hover{text-decoration:underline;cursor:pointer}
+.k-end h3{font:normal 22px var(--serif);margin-top:16px}
+.k-end p{line-height:2;margin:16px 0 22px;color:#ddd}
+.k-field{display:flex;border-bottom:1px solid;padding:7px 0;max-width:420px}
+.k-field input{flex:1;background:none;border:0;color:#fff;font:14px var(--sans)}
+.k-field input::placeholder{color:#ccc}.k-field input:focus{outline:none}
+.k-field button{color:#fff;font:14px var(--sans)}
+.k-wm{display:flex;justify-content:center;font:normal 12vw var(--logo);margin-top:5vw;line-height:1.15;overflow:hidden}
+.k-wm span{display:inline-block;transform:translateY(100%);transition:transform 1.1s cubic-bezier(.2,.8,.2,1);transition-delay:calc(var(--i)*60ms)}
+.k-wm.in span{transform:none}
+.k-song{display:flex;align-items:center;gap:10px;color:#fff;font:12px var(--sans);letter-spacing:.08em;margin:10px auto 0;padding:8px 0}
+.k-song .eq{display:none;gap:2px;align-items:flex-end;height:12px}
+.k-song.on .eq{display:flex}
+.k-song .eq i{width:2px;background:#fff;animation:eq .8s infinite ease-in-out}
+.k-song .eq i:nth-child(2){animation-delay:.2s}.k-song .eq i:nth-child(3){animation-delay:.4s}
+
+.coll .pic img,.drop-grid .th img,.story .pic img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+.drop-grid .th svg,.drop-grid .th img{width:90%;height:90%}
+.story .pic{overflow:hidden}
+.story .pic>svg,.story .pic>img{width:92%;height:92%}
+.story h2{font:normal clamp(20px,2vw,30px) var(--sans);letter-spacing:.18em;text-transform:uppercase}
+.post{max-width:760px;margin:0 auto;padding:20px 24px 80px;text-align:center}
+.post figure{max-width:340px;margin:20px auto 30px}
+.post figure>*{width:100%;display:block}
+.post p{font-size:16px;line-height:2;margin:0 auto 18px;text-align:left}
+
+@media (max-width:800px){
+  .k-split,.kgrid,.k-journal .kgrid,.k-end,.cer3{grid-template-columns:1fr;gap:36px}
+  .k-split,.k-dark{padding:55px 6vw}
+  .k-split figure{grid-row:1;width:90%}
+  .k-split.left figure{grid-row:1}
+  .k-journal figure{width:65%;margin:auto}
+  .k-foot{padding:40px 7vw}
+  .cer3 svg{width:80%;margin:auto}
+}
+
+/* Tilt */
+[data-tilt]{transition:transform .5s cubic-bezier(.2,.7,.2,1);transform-style:preserve-3d;will-change:transform}
+
+/* Eigener Mauszeiger */
+#cur,#ring{position:fixed;left:0;top:0;pointer-events:none;z-index:9999;border-radius:50%;display:none}
+#cur{width:6px;height:6px;background:#111;margin:-3px 0 0 -3px}
+#ring{width:38px;height:38px;margin:-19px 0 0 -19px;border:1px solid #111;display:none;align-items:center;justify-content:center;font-size:11px;letter-spacing:1px;color:#fff;transition:width .3s,height .3s,margin .3s,background .3s,border-color .3s}
+#ring span{opacity:0;transition:opacity .2s}
+body.cc #cur{display:block}body.cc #ring{display:flex}
+body.cc,body.cc a,body.cc button,body.cc select{cursor:none}
+#ring.hov{width:58px;height:58px;margin:-29px 0 0 -29px;background:rgba(0,0,0,.06)}
+#ring.view{width:92px;height:92px;margin:-46px 0 0 -46px;background:#111;border-color:#111}
+#ring.view span{opacity:1}
+.dark-hover #ring{border-color:#fff}
+
+/* Fliegen in den Warenkorb */
+.flyer{position:fixed;z-index:300;pointer-events:none}
+.badge.bump{animation:bump .5s}
+@keyframes bump{40%{transform:scale(1.9)}}
+
+/* Ladebildschirm */
+#loader{position:fixed;inset:0;background:#fff;z-index:500;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;transition:clip-path 1s cubic-bezier(.8,0,.2,1);clip-path:inset(0 0 0 0)}
+#loader.done{clip-path:inset(0 0 100% 0)}
+#loader .ld{width:190px;height:190px}
+#loader .ld svg{width:100%;height:100%}
+#loader .nm{font-family:var(--logo);font-size:34px;display:flex;overflow:hidden}
+#loader .nm span{display:inline-block;transform:translateY(100%);animation:rise .8s cubic-bezier(.2,.8,.2,1) forwards;animation-delay:calc(var(--i)*55ms + .5s)}
+
+@media (max-width:1020px){
+  .hero{grid-template-columns:1fr;padding:40px 24px 80px;min-height:auto}
+  .hero-art{height:58vh;order:-1}
+  .steps{grid-template-columns:repeat(2,1fr)}
+  .steps::before{display:none}
+  .process{padding:60px 20px 20px}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before{animation:none!important;transition:none!important}
+  .sk :is(path,ellipse,circle,rect){stroke-dasharray:none;fill-opacity:1}.sk text{opacity:1}
+  .rv,.drop-grid a{opacity:1;transform:none}.hero h1 .w>span{transform:none}
+  #loader{display:none}
+}
+</style>
+</head>
+<body>
+<!-- Bleistift-Filter (werden von allen Skizzen benutzt) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <filter id="pencil" x="-5%" y="-5%" width="110%" height="110%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="3" result="w"/>
+      <feDisplacementMap in="SourceGraphic" in2="w" scale="3.2" xChannelSelector="R" yChannelSelector="G" result="d"/>
+      <feTurbulence type="fractalNoise" baseFrequency="1.1" numOctaves="1" seed="9" result="g"/>
+      <feColorMatrix in="g" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0.7 0 0 0 0.74" result="ga"/>
+      <feComposite in="d" in2="ga" operator="in"/>
+    </filter>
+    <filter id="boil" x="-5%" y="-5%" width="110%" height="110%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="3" result="w">
+        <animate attributeName="seed" values="3;8;14;21;5" dur=".55s" calcMode="discrete" repeatCount="indefinite"/>
+      </feTurbulence>
+      <feDisplacementMap in="SourceGraphic" in2="w" scale="3.6" xChannelSelector="R" yChannelSelector="G" result="d"/>
+      <feTurbulence type="fractalNoise" baseFrequency="1.1" numOctaves="1" seed="9" result="g"/>
+      <feColorMatrix in="g" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0.7 0 0 0 0.74" result="ga"/>
+      <feComposite in="d" in2="ga" operator="in"/>
+    </filter>
+    <filter id="wobble">
+      <feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="2">
+        <animate attributeName="seed" values="2;7;12;4" dur=".5s" calcMode="discrete" repeatCount="indefinite"/>
+      </feTurbulence>
+      <feDisplacementMap in="SourceGraphic" scale="4" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <image id="sheet" width="1254" height="1254" href="__ASSET_skizzen__"/>
+    <image id="cer" width="1562" height="1007" href="__ASSET_keramik-boegen__"/>
+    <pattern id="hatch" width="4.5" height="4.5" patternUnits="userSpaceOnUse" patternTransform="rotate(38)">
+      <path d="M0 0 L0 4.5" stroke="#666" stroke-width="1"/>
+    </pattern>
+  </defs>
+</svg>
+<div id="cur"></div><div id="ring"><span>Ansehen</span></div>
+
+<header>
+  <div class="bar">
+    <button class="burger" aria-label="Menü" onclick="toggle('mnav',true)">
+      <svg viewBox="0 0 24 24" width="22" height="22" stroke="#1d1d1d" fill="none" stroke-width="1.6"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+    </button>
+    <a class="logo" href="#/">Keramikkuss</a>
+    <nav class="main" id="nav"></nav>
+    <div class="icons">
+      <button aria-label="Suche" onclick="toggle('search',true)"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg></button>
+      <button aria-label="Konto" onclick="toast('Kundenkonto – kommt bald')"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg></button>
+      <button aria-label="Warenkorb" id="cartbtn" onclick="openCart()"><svg viewBox="0 0 24 24"><path d="M5 9h14l-1.5 11h-11z" fill="#1d1d1d"/><path d="M8.5 9V7a3.5 3.5 0 0 1 7 0v2"/><path d="M9 12v5M12 12v5M15 12v5" stroke="#fff"/></svg><span class="badge" id="badge"></span></button>
+    </div>
+  </div>
+  <div id="prog"></div>
+</header>
+
+<main id="app"></main>
+
+<footer class="k-foot">
+  <div class="k-end">
+    <div><em class="hand">Newsletter</em><h3>Neues aus der Galerie</h3>
+      <p>Neue Stücke, Geschichten aus der Werkstatt und Einladungen in den Laden – ein paar Mal im Jahr.</p>
+      <form class="k-field" onsubmit="event.preventDefault();this.reset();toast('Vielen Dank! Sie sind jetzt angemeldet.')"><input type="email" required placeholder="Ihre E-Mail-Adresse"><button>Anmelden →</button></form></div>
+    <div><b>Service</b><a href="#/k/ueber/geschichte">Über uns</a><br><a href="#/k/waal">Töpferei Waal</a><br><span class="lg" onclick="toast('Kundenkonto – kommt bald')">Kundenkonto</span><br><a href="#/k/ueber/versand">FAQ</a><br><a href="#/k/journal">Atelier-Journal</a><br><a href="#/k/ueber/versand">Bestellung / Zahlarten</a><br><a href="#/k/ueber/versand">Lieferung / Rücksendung</a><br><a href="#/k/ueber/kontakt">Kontakt</a></div>
+    <div><b>Rechtliches</b><span id="legal"></span></div>
+    <div><b>Kontakt</b><a href="mailto:info@keramikkuss.de">info@keramikkuss.de</a><br>Peter-Dörfler-Str. 3<br>86875 Waal<br><br>Mi–Fr　10–18 Uhr<br>Sa　　 10–13 Uhr</div>
+  </div>
+  <strong class="k-wm" id="wm">Keramikkuss</strong>
+  <button class="k-song" id="song" onclick="toggleSong()">♫　Keramikkuss Song <span class="eq"><i></i><i></i><i></i></span></button>
+</footer>
+
+<div class="shade" id="shade" onclick="closeAll()"></div>
+<aside class="drawer" id="cart">
+  <div class="hd"><h3>Warenkorb</h3><button class="close" onclick="closeAll()">×</button></div>
+  <div class="items" id="cart-items"></div>
+  <div class="ft">
+    <div class="sum"><span>Zwischensumme</span><span id="cart-sum"></span></div>
+    <small>inkl. MwSt. zzgl. Versandkosten</small>
+    <button class="btn" onclick="toast('Demo-Shop: Die Kasse ist noch nicht angebunden.')">Zur Kasse</button>
+  </div>
+</aside>
+<div class="search" id="search">
+  <form onsubmit="event.preventDefault();location.hash='#/suche/'+encodeURIComponent(this.q.value);closeAll()">
+    <svg viewBox="0 0 24 24" width="22" height="22" stroke="#1d1d1d" fill="none" stroke-width="1.6"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+    <input name="q" placeholder="Wonach suchen Sie? z. B. Zitrone, Vase, Espresso …" autocomplete="off">
+    <button type="button" class="close" onclick="closeAll()">×</button>
+  </form>
+</div>
+<aside class="mnav" id="mnav"></aside>
+<div class="toast" id="toast"></div>
+
+<script>
+/* =========================================================
+   1) Zeichnungen (SVG) – Bleistift-Skizzen & glasierte Stücke
+   ========================================================= */
+const INK = '#2b2b2b';
+let uid = 0;
+const tube = (d, c, w = 12) =>
+  `<path d="${d}" fill="none" stroke="${INK}" stroke-width="${w}" stroke-linecap="round"/><path d="${d}" fill="none" stroke="${c}" stroke-width="${w - 3.5}" stroke-linecap="round"/>`;
+
+// Jede Form: body = Pfad für Glasur & Motiv, pre = dahinter, post = davor
+const SHAPES = {
+  cup: c => ({ pre: tube('M136 84 C180 80 182 142 128 140', c.base),
+    body: 'M58 62 L142 62 L134 160 Q100 170 66 160 Z',
+    post: `<ellipse cx="100" cy="62" rx="42" ry="9" fill="${c.inner}" stroke="${INK}" stroke-width="1.6"/>` }),
+  espresso: c => ({ pre: `<ellipse cx="100" cy="152" rx="56" ry="11" fill="${c.base}" stroke="${INK}" stroke-width="1.6"/><ellipse cx="100" cy="150" rx="30" ry="5" fill="none" stroke="${INK}" stroke-width=".8" opacity=".5"/>` + tube('M126 100 C156 98 156 140 122 136', c.base, 10),
+    body: 'M70 86 L130 86 L124 146 Q100 154 76 146 Z',
+    post: `<ellipse cx="100" cy="86" rx="30" ry="6.5" fill="${c.inner}" stroke="${INK}" stroke-width="1.6"/>` }),
+  vase: c => ({ pre: '',
+    body: 'M86 38 L114 38 Q111 56 118 70 C162 94 162 150 126 168 L74 168 C38 150 38 94 82 70 Q89 56 86 38 Z',
+    post: `<ellipse cx="100" cy="38" rx="15" ry="4" fill="${c.inner}" stroke="${INK}" stroke-width="1.6"/>` }),
+  bowl: c => ({ pre: `<path d="M80 160 L120 160 L118 168 L82 168 Z" fill="${c.base}" stroke="${INK}" stroke-width="1.6"/>`,
+    body: 'M32 96 Q38 160 100 162 Q162 160 168 96 Z',
+    post: `<ellipse cx="100" cy="96" rx="68" ry="15" fill="${c.inner}" stroke="${INK}" stroke-width="1.6"/>` }),
+  plate: c => ({ pre: '',
+    body: 'M18 118 A82 30 0 1 0 182 118 A82 30 0 1 0 18 118 Z',
+    post: `<ellipse cx="100" cy="116" rx="50" ry="16" fill="none" stroke="${INK}" stroke-width="1.1" opacity=".7"/>` }),
+  pitcher: c => ({ pre: tube('M70 72 C32 76 34 140 68 140', c.base),
+    body: 'M70 50 L126 50 L144 40 L134 64 C152 102 146 146 132 166 L68 166 C54 146 50 102 70 62 Z',
+    post: `<path d="M70 50 L126 50 L144 40 L134 58 Q100 62 70 56 Z" fill="${c.inner}" stroke="${INK}" stroke-width="1.6"/>` }),
+  teapot: c => ({ pre: tube('M146 96 C184 94 184 148 142 142', c.base) + tube('M56 116 C32 112 30 92 18 78', c.base, 13),
+    body: 'M48 122 C48 66 152 66 152 122 C152 162 48 162 48 122 Z',
+    post: `<ellipse cx="100" cy="78" rx="32" ry="7" fill="${c.base}" stroke="${INK}" stroke-width="1.6"/><path d="M90 76 Q100 56 110 76" fill="${c.base}" stroke="${INK}" stroke-width="1.6"/>` }),
+  jar: c => ({ pre: '',
+    body: 'M62 72 L138 72 L138 158 Q100 168 62 158 Z',
+    post: `<rect x="56" y="58" width="88" height="16" rx="3" fill="${c.base}" stroke="${INK}" stroke-width="1.6"/><path d="M90 58 Q100 42 110 58" fill="${c.base}" stroke="${INK}" stroke-width="1.6"/>` }),
+  bottle: c => ({ pre: '',
+    body: 'M92 28 L108 28 L108 70 C130 82 128 150 120 168 L80 168 C72 150 70 82 92 70 Z',
+    post: `<ellipse cx="100" cy="28" rx="8" ry="2.5" fill="${c.inner}" stroke="${INK}" stroke-width="1.4"/>` }),
+  filter: c => ({ pre: `<rect x="62" y="108" width="76" height="62" fill="#fff" stroke="${INK}" stroke-width="1.4"/><path d="M62 108 L138 170 M138 108 L62 170" stroke="${INK}" stroke-width=".5" opacity=".4"/>`,
+    body: 'M48 40 L152 40 L118 104 L82 104 Z',
+    post: `<ellipse cx="100" cy="40" rx="52" ry="8" fill="${c.inner}" stroke="${INK}" stroke-width="1.6"/><rect x="80" y="102" width="40" height="8" fill="${c.base}" stroke="${INK}" stroke-width="1.4"/>` }),
+  relief: c => ({ pre: '',
+    body: 'M58 32 Q100 44 142 30 Q150 100 146 166 Q100 156 54 170 Q50 100 58 32 Z',
+    post: `<path d="M66 96 Q80 132 100 104 Q120 132 134 96" fill="none" stroke="#b9b9b9" stroke-width="1.4"/><circle cx="83" cy="116" r="2" fill="#bbb"/><circle cx="117" cy="116" r="2" fill="#bbb"/><path d="M78 52 Q100 62 122 50" fill="none" stroke="#ccc" stroke-width="1.2"/>` }),
+  lantern: c => ({ pre: '',
+    body: 'M70 168 L66 86 C66 60 80 46 100 30 C120 46 134 60 134 86 L130 168 Z',
+    post: `<path d="M100 30 L100 18" stroke="${INK}" stroke-width="2"/><circle cx="100" cy="16" r="3" fill="${c.base}" stroke="${INK}"/>` }),
+  card: c => ({ pre: '',
+    body: 'M40 50 L160 50 L160 150 L40 150 Z',
+    post: `<path d="M100 50 L100 150" stroke="${INK}" stroke-width=".8" opacity=".4"/>` }),
+  book: c => ({ pre: '',
+    body: 'M54 34 L150 34 L150 168 L54 168 Z',
+    post: `<rect x="54" y="34" width="12" height="134" fill="${INK}" opacity=".85"/><path d="M138 34 L138 168" stroke="#b2463c" stroke-width="3"/>` }),
+  voucher: c => ({ pre: '',
+    body: 'M28 60 L172 60 L172 142 L28 142 Z',
+    post: `<path d="M28 101 L172 101 M126 60 L126 142" stroke="#b2463c" stroke-width="5"/><path d="M126 101 C110 84 104 104 126 101 C142 84 148 104 126 101" fill="none" stroke="#b2463c" stroke-width="3"/><text x="74" y="92" font-family="Hand,cursive" font-size="20" text-anchor="middle" fill="${INK}">Gutschein</text>` }),
+  box: c => ({ pre: '',
+    body: 'M46 80 L154 80 L154 166 L46 166 Z',
+    post: `<rect x="40" y="62" width="120" height="22" fill="${c.base}" stroke="${INK}" stroke-width="1.6"/><path d="M100 62 L100 166" stroke="#b2463c" stroke-width="6"/><path d="M100 62 C80 38 70 60 100 62 C130 38 140 60 100 62" fill="none" stroke="#b2463c" stroke-width="3"/>` }),
+  wheel: c => ({ pre: `<path d="M84 128 L74 172 L126 172 L116 128 Z" fill="#ddd" stroke="${INK}" stroke-width="1.4"/><ellipse cx="100" cy="128" rx="70" ry="14" fill="#eee" stroke="${INK}" stroke-width="1.6"/>`,
+    body: 'M76 124 C70 96 82 80 92 66 L108 66 C118 80 130 96 124 124 Z',
+    post: `<ellipse cx="100" cy="66" rx="8" ry="2.5" fill="${c.inner}" stroke="${INK}"/>` }),
+  house: c => ({ pre: `<path d="M20 170 L180 170" stroke="${INK}" stroke-width="1.4"/>`,
+    body: 'M40 92 L100 44 L160 92 L160 170 L40 170 Z',
+    post: `<path d="M86 170 L86 128 L114 128 L114 170" fill="#fff" stroke="${INK}" stroke-width="1.4"/><rect x="54" y="104" width="22" height="20" fill="#fff" stroke="${INK}" stroke-width="1.2"/><rect x="124" y="104" width="22" height="20" fill="#fff" stroke="${INK}" stroke-width="1.2"/><path d="M128 56 L128 34 L142 34 L142 66" fill="#fff" stroke="${INK}" stroke-width="1.4"/><path d="M135 28 q8 -8 0 -14 q-8 -6 2 -12" fill="none" stroke="#999"/>` }),
+  van: c => ({ pre: `<circle cx="62" cy="152" r="14" fill="#fff" stroke="${INK}" stroke-width="1.6"/><circle cx="142" cy="152" r="14" fill="#fff" stroke="${INK}" stroke-width="1.6"/>`,
+    body: 'M24 146 L24 76 L128 76 L156 104 L178 112 L178 146 Z',
+    post: `<path d="M132 82 L150 104 L132 104 Z" fill="#e8eef2" stroke="${INK}"/><text x="76" y="118" text-anchor="middle" font-family="Playfair Display,serif" font-size="13" fill="${INK}">Keramikkuss</text>` }),
+  hands: c => ({ pre: '',
+    body: 'M80 150 C62 128 60 96 74 72 L126 72 C140 96 138 128 120 150 Z',
+    post: `<path d="M30 168 C40 132 58 120 72 120 L84 140 M170 168 C160 132 142 120 128 120 L116 140" fill="#fff" stroke="${INK}" stroke-width="1.6"/><ellipse cx="100" cy="72" rx="26" ry="6" fill="${c.inner}" stroke="${INK}" stroke-width="1.4"/>` }),
+  heartcup: c => SHAPES.cup(c)
+};
+
+// Glasuren
+const GLAZE = {
+  white:  { base: '#fbfaf7', shade: '#e4e1da', inner: '#efece6' },
+  sketch: { base: '#ffffff', shade: '#e9e9e9', inner: '#f4f4f4' },
+  cream:  { base: '#f4ecdc', shade: '#ddd0b5', inner: '#e8dcc2' },
+  sage:   { base: '#cfd8c4', shade: '#a6b598', inner: '#bdc9b0' },
+  blue:   { base: '#3d5a8a', shade: '#22385e', inner: '#2e4670' },
+  terra:  { base: '#c9744f', shade: '#9c4f31', inner: '#b0613f' },
+  black:  { base: '#2b2b2b', shade: '#111', inner: '#1a1a1a' },
+  rose:   { base: '#ecc9c3', shade: '#cfa39b', inner: '#e0b5ad' },
+  paper:  { base: '#fbf7ef', shade: '#e8e0cf', inner: '#f1ebde' },
+  kraft:  { base: '#c8a77c', shade: '#a6855c', inner: '#bb9a70' },
+  bisque: { base: '#ffffff', shade: '#dcdcdc', inner: '#eeeeee' }
+};
+
+// Motive – werden auf die Form „geclippt“
+function motif(m, sk) {
+  const y = sk ? '#fff' : '#f2c63a', g = sk ? '#fff' : '#9cbf55', b = sk ? 'none' : '#2f5aa8', au = sk ? '#fff' : '#c9a24a', r = sk ? '#fff' : '#c4473a';
+  const st = `stroke="${INK}" stroke-width="1.3"`;
+  switch (m) {
+    case 'lemon': return `
+      <path d="M44 92 Q56 70 76 78 Q66 96 44 92Z" fill="${g}" ${st}/><path d="M96 110 Q104 84 126 88 Q118 110 96 110Z" fill="${g}" ${st}/>
+      <ellipse cx="74" cy="118" rx="22" ry="17" transform="rotate(-20 74 118)" fill="${y}" ${st}/>
+      <ellipse cx="108" cy="130" rx="20" ry="16" transform="rotate(15 108 130)" fill="${y}" ${st}/>
+      <g fill="${INK}"><circle cx="70" cy="116" r="1"/><circle cx="78" cy="122" r="1"/><circle cx="104" cy="128" r="1"/><circle cx="112" cy="134" r="1"/><circle cx="66" cy="124" r="1"/></g>`;
+    case 'dots': { let s = ''; for (let i = 0; i < 9; i++) for (let j = 0; j < 7; j++) if ((i + j) % 2 === 0) s += `<circle cx="${30 + i * 18}" cy="${40 + j * 20}" r="4.2" fill="${sk ? '#fff' : '#2f5aa8'}" ${sk ? st : ''}/>`; return s; }
+    case 'gold': return `
+      <g fill="${au}" stroke="${INK}" stroke-width="1.2"><circle cx="72" cy="104" r="11"/><rect x="108" y="86" width="20" height="16" rx="2" transform="rotate(10 118 94)"/><circle cx="96" cy="144" r="8"/><rect x="58" y="138" width="14" height="18" rx="2"/></g>
+      <g fill="none" stroke="${sk ? '#999' : '#8a6b22'}" stroke-width=".8"><circle cx="72" cy="104" r="6"/><circle cx="96" cy="144" r="4"/></g>`;
+    case 'stripes': return `<g fill="${sk ? 'none' : '#3d5a8a'}" ${sk ? st : ''}><rect x="0" y="80" width="200" height="6"/><rect x="0" y="96" width="200" height="3"/><rect x="0" y="140" width="200" height="6"/></g>`;
+    case 'blossom': { let s = ''; [[70, 100], [118, 120], [86, 142], [130, 84]].forEach(([x, yy]) => { for (let k = 0; k < 5; k++) { const a = k * 72 * Math.PI / 180; s += `<circle cx="${x + Math.cos(a) * 7}" cy="${yy + Math.sin(a) * 7}" r="5" fill="${sk ? '#fff' : '#2f5aa8'}" ${st}/>`; } s += `<circle cx="${x}" cy="${yy}" r="3" fill="${y}" ${st}/>`; }); return s; }
+    case 'heart': return `<path d="M100 132 C70 110 78 86 100 100 C122 86 130 110 100 132Z" fill="${r}" ${st}/>`;
+    case 'name': return `<text x="100" y="120" text-anchor="middle" font-family="Hand,cursive" font-size="30" fill="${sk ? INK : '#3d5a8a'}">Anna</text>`;
+    case 'wave': return `<path d="M0 110 Q25 96 50 110 T100 110 T150 110 T200 110 L200 200 L0 200Z" fill="${sk ? 'none' : '#3d5a8a'}" ${sk ? st : ''} opacity=".9"/>`;
+    case 'rim': return `<rect x="0" y="0" width="200" height="${sk ? 0 : 74}" fill="${y}"/>`;
+    case 'holes': { let s = ''; for (let j = 0; j < 9; j++) for (let i = 0; i < 9; i++) { const x = 52 + i * 12 + (j % 2) * 6, yy = 50 + j * 13; s += `<ellipse cx="${x}" cy="${yy}" rx="3.8" ry="4.6" fill="#8d9aa6" stroke="#666" stroke-width=".6"/>`; } return s; }
+    case 'lines': return `<g stroke="#999" stroke-width="1">${[70, 86, 102, 118].map(v => `<path d="M48 ${v} L92 ${v} M108 ${v} L152 ${v}"/>`).join('')}</g>`;
+    default: return '';
+  }
+}
+
+// Ein einzelnes Stück zeichnen
+function piece(shape, opt = {}) {
+  const sk = !!opt.sketch, gz = GLAZE[sk ? 'sketch' : (opt.glaze || 'white')];
+  const id = 'k' + (++uid), S = SHAPES[shape](gz);
+  const rimMotif = opt.motif === 'lemon' && !sk && shape !== 'plate';
+  const ground = sk && !FLAT.includes(shape)
+    ? `<ellipse cx="100" cy="${GROUND[shape] || 169}" rx="${shape === 'plate' ? 84 : 60}" ry="${shape === 'plate' ? 10 : 7}" fill="url(#hatch)" stroke="none" opacity=".55"/>` : '';
+  const second = sk ? `<path d="${S.body}" fill="none" stroke="${INK}" stroke-width=".8" opacity=".45" transform="translate(1.4 -1)"/>` : '';
+  return `${ground}
+  <defs>
+    <linearGradient id="g${id}" x1="0" x2="1"><stop offset="0" stop-color="${gz.shade}"/><stop offset=".28" stop-color="${gz.base}"/><stop offset=".62" stop-color="${gz.base}"/><stop offset="1" stop-color="${gz.shade}"/></linearGradient>
+    <clipPath id="c${id}"><path d="${S.body}"/></clipPath>
+  </defs>
+  ${S.pre}
+  <path d="${S.body}" fill="url(#g${id})"/>
+  <g clip-path="url(#c${id})">${rimMotif ? `<rect x="0" y="0" width="200" height="${shape === 'cup' ? 68 : shape === 'espresso' ? 91 : 0}" fill="#e9b93a" opacity=".85"/>` : ''}${motif(opt.motif, sk)}
+    ${sk ? `<g stroke="#bbb" stroke-width=".6">${Array.from({ length: 14 }, (_, i) => `<path d="M${150 + i * 4} 0 L${110 + i * 4} 200"/>`).join('')}</g>` : ''}</g>
+  <path d="${S.body}" fill="none" stroke="${INK}" stroke-width="1.7" stroke-linejoin="round"/>
+  ${second}
+  ${S.post}`;
+}
+const FLAT = ['card', 'voucher', 'book', 'house', 'van', 'relief', 'hands'];
+const GROUND = { espresso: 160, plate: 132, wheel: 174, filter: 172, bowl: 170 };
+// Für Skizzen: Jede Linie bekommt pathLength=1, damit sie sich „selbst zeichnen“ kann
+const pencilize = s => s.replace(/<(path|ellipse|circle|rect)(?=[\s/>])/g, '<$1 pathLength="1"');
+const art = (shape, opt = {}) => {
+  const s = `<svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg"${opt.sketch ? ' class="sk"' : ''}>${piece(shape, opt)}</svg>`;
+  return opt.sketch ? pencilize(s) : s;
+};
+
+// Gruppenzeichnung (für Kollektionen): [[form, x, y, größe, motiv], …]
+function scene(items, { w = 300, h = 200, sketch = true, bg = '' } = {}) {
+  const s = `<svg viewBox="0 0 ${w} ${h}" xmlns="http://www.w3.org/2000/svg"${sketch ? ' class="sk"' : ''}>${bg}${items.map(([sh, x, y, sz, m, gl]) =>
+    `<svg x="${x}" y="${y}" width="${sz}" height="${sz}" viewBox="0 0 200 200" overflow="visible">${piece(sh, { sketch, motif: m, glaze: gl })}</svg>`).join('')}</svg>`;
+  return sketch ? pencilize(s) : s;
+}
+
+/* =========================================================
+   2) Sortiment: Überthemen mit Unterpunkten (wie im Entwurf V6)
+   ========================================================= */
+// Bild-Angaben: sheet = Feld im Skizzenblatt [Spalte, Zeile], cer = Bogen 0–2, src = Bilddatei, art = gezeichnete Stücke
+const A = {
+  hero: '__ASSET_hero__', 'bleistift-vase': '__ASSET_bleistift-vase__',
+  'atelier-gold': '__ASSET_atelier-gold__', 'atelier-relief': '__ASSET_atelier-relief__', 'atelier-skulptur': '__ASSET_atelier-skulptur__',
+  gutschein: '__ASSET_gutschein__', werkstatt: '__ASSET_werkstatt__',
+  'journal-zitrone': '__ASSET_journal-zitrone__', 'journal-platinvase': '__ASSET_journal-platinvase__'
+};
+const JOURNAL = [
+  { id: 'zitronen-serie', name: 'Die Zitronen-Serie entsteht', t: { src: 'journal-zitrone' },
+    teaser: 'Wie aus ein paar Zitronen auf dem Küchentisch eine Serie handbemalter Tassen wird.',
+    body: ['Am Anfang lagen ein paar Zitronen auf dem Küchentisch. Erst wurden sie gezeichnet, dann gemalt – und irgendwann wanderten sie auf die erste Tasse.', 'Jede Zitrone wird von Hand mit dem Pinsel aufgetragen. Darum sieht keine Tasse aus wie die andere.'],
+    cta: ['Zu den Motiv-Serien', '#/k/keramik/motiv'] },
+  { id: 'platinvase', name: 'Von der Skizze zur Platinvase', t: { src: 'journal-platinvase' },
+    teaser: 'Am Anfang stand eine zerknitterte Dose. Wie lassen sich ihre Falten in Ton festhalten?',
+    body: ['Am Anfang stand eine zerknitterte Dose. Ihre Falten, ihr Glanz, ihr Licht – das sollte in Ton festgehalten werden.', 'Nach vielen Skizzen und Versuchen entstand die Platinvase: Ton, der aussieht wie Metall.'],
+    cta: ['Zu den Atelierstücken', '#/k/atelier'] },
+  { id: 'kaffee-fuer-einen', name: 'Kaffee für einen', t: { sheet: [0, 1] },
+    teaser: 'Filter, Gestell und Tasse. Wie finden drei Formen zueinander?',
+    body: ['Oben der Filter, darunter die Tasse. Dazwischen die Zeit, die ein guter Kaffee braucht.', 'Filter, Gestell und Tasse wurden zusammen gezeichnet und zusammen gedreht – damit sie auch zusammen passen.'],
+    cta: ['Neu im Atelier', '#/k/neu/kaffee'] },
+  { id: 'name-auf-der-tasse', name: 'Ein Name auf der Tasse', t: { sheet: [2, 1] },
+    teaser: 'Wie Schrift und ein kleiner Roller auf der Rundung eines Bechers Platz finden.',
+    body: ['Ein Name auf einer runden Tasse ist schwieriger, als er aussieht: Die Schrift muss der Rundung folgen.', 'Jeder Name wird von Hand aufgemalt. So wird aus einer Tasse ein Geschenk, das es nur einmal gibt.'],
+    cta: ['Personalisiertes entdecken', '#/k/personal'] }
+];
+const CATS = [
+  { id: 'atelier', name: 'Atelierstücke', dark: true, script: 'Jeanette & Herz', subs: [
+    { id: 'gold', name: 'Goldene Kunstwerke', t: { src: 'atelier-gold' } },
+    { id: 'reliefs', name: 'Figurative Reliefs', t: { src: 'atelier-relief' } },
+    { id: 'skulpturen', name: 'Skulpturen', t: { src: 'atelier-skulptur' } }
+  ]},
+  { id: 'neu', name: 'Neu im Atelier', script: 'Frisch aus der Werkstatt', subs: [
+    { id: 'kaffee', name: 'Kaffee für einen', t: { sheet: [0, 1] } },
+    { id: 'tassen', name: 'Neue Tassen', t: { sheet: [1, 2] } },
+    { id: 'objekte', name: 'Vasen & Objekte', t: { sheet: [2, 2] } }
+  ]},
+  { id: 'lieblings', name: 'Lieblingsstücke', script: 'Immer wieder gern', subs: [
+    { id: 'tassen', name: 'Tassen & Becher', t: { art: [['cup', 30, 40, 120, 'lemon'], ['cup', 140, 40, 120, 'dots']] } },
+    { id: 'kannen', name: 'Kannen & Krüge', t: { art: [['teapot', 20, 30, 140, 'blossom'], ['pitcher', 150, 30, 130, 'stripes']] } },
+    { id: 'licht', name: 'Windlichter & Vasen', t: { sheet: [0, 0] } }
+  ]},
+  { id: 'keramik', name: 'Keramik', script: 'aus der Töpferei', subs: [
+    { id: 'tafel', name: 'Tafelgeschirr', t: { cer: 0 } },
+    { id: 'motiv', name: 'Motiv-Serien', t: { cer: 1 } },
+    { id: 'bialetti', name: 'Bialetti / Espresso', t: { cer: 2 } },
+    { id: 'ambiente', name: 'Ambiente / Bad', t: { art: [['bottle', 20, 40, 120, ''], ['lantern', 90, 0, 140, 'holes'], ['jar', 180, 80, 90, 'dots']] } },
+    { id: 'garten', name: 'Haus & Garten', t: { art: [['bottle', 10, 20, 130, 'dots'], ['vase', 95, 10, 130, 'heart'], ['bowl', 180, 60, 110, 'wave']] } }
+  ]},
+  { id: 'personal', name: 'Personalisiertes', script: 'Ganz persönlich', subs: [
+    { id: 'namen', name: 'Namenstassen', t: { sheet: [2, 1] } },
+    { id: 'hochzeit', name: 'Hochzeit & Jahrestag', t: { art: [['cup', 30, 40, 120, 'heart'], ['cup', 140, 40, 120, 'heart']] } },
+    { id: 'geburt', name: 'Geburt & Taufe', t: { art: [['bowl', 30, 50, 120, 'blossom'], ['cup', 150, 50, 110, 'name']] } },
+    { id: 'firmen', name: 'Firmengeschenke', t: { art: [['cup', 20, 40, 110, 'stripes'], ['cup', 100, 40, 110, 'stripes'], ['cup', 180, 40, 110, 'stripes']] } }
+  ]},
+  { id: 'gutscheine', name: 'Gutscheine', script: 'Freude schenken', subs: [
+    { id: 'email', name: 'Per E-Mail', t: { src: 'gutschein' } },
+    { id: 'post', name: 'Per Post', t: { art: [['voucher', 70, 10, 170, '']] } },
+    { id: 'kurs', name: 'Kursgutscheine', t: { sheet: [1, 0] } }
+  ]},
+  { id: 'waal', name: 'Töpferei Waal', info: true, script: 'Besuchen Sie uns', subs: [
+    { id: 'intro', name: 'Intro-Film ansehen', link: '#/intro', t: { src: 'hero' } },
+    { id: 'werkstatt', name: 'Die Werkstatt', t: { sheet: [0, 2] } },
+    { id: 'kurse', name: 'Töpferkurse', t: { sheet: [1, 0] } },
+    { id: 'besuch', name: 'Besuch & Öffnungszeiten', t: { src: 'hero' } }
+  ]},
+  { id: 'ueber', name: 'Über uns', info: true, script: 'Über uns', subs: [
+    { id: 'geschichte', name: 'Unsere Geschichte', t: { src: 'werkstatt' } },
+    { id: 'versand', name: 'Lieferung / Rücksendung', t: { art: [['van', 60, 10, 180, '']] } },
+    { id: 'pflege', name: 'Pflegehinweise', t: { art: [['bowl', 40, 40, 120, ''], ['cup', 140, 40, 120, '']] } },
+    { id: 'kontakt', name: 'Kontakt', t: { art: [['house', 70, 10, 170, '']] } }
+  ]},
+  { id: 'journal', name: 'Journal', journal: true, script: 'Atelier-Journal', subs: JOURNAL }
+];
+
+/* Produkte: [id, Name, Typ, Form, Motiv, Glasur, Preis, Material, personalisierbar, [Überthema/Unterpunkt …]] */
+const RAW = [
+  ['espresso-zitrone', 'Handgemachte Espressotasse aus Keramik – Zitronenmotiv', 'Espressotasse', 'espresso', 'lemon', 'white', 32, 'Steinzeug', 1, ['keramik/bialetti', 'keramik/motiv', 'lieblings/tassen', 'neu/tassen']],
+  ['espresso-bluete', 'Espressotasse „Blaue Blüte“', 'Espressotasse', 'espresso', 'blossom', 'white', 32, 'Steinzeug', 1, ['keramik/bialetti', 'keramik/motiv']],
+  ['espresso-punkte', 'Espressotasse „Pünktchen“', 'Espressotasse', 'espresso', 'dots', 'white', 29, 'Steinzeug', 0, ['keramik/bialetti', 'neu/tassen']],
+  ['espresso-terra', 'Espressotasse Terrakotta', 'Espressotasse', 'espresso', '', 'terra', 28, 'Steinzeug', 0, ['keramik/bialetti']],
+  ['espresso-schwarz', 'Espressotasse Nachtschwarz', 'Espressotasse', 'espresso', '', 'black', 28, 'Steinzeug', 0, ['keramik/bialetti']],
+  ['becher-zitrone', 'Kaffeebecher Zitronenmotiv', 'Becher', 'cup', 'lemon', 'white', 39, 'Steinzeug', 1, ['keramik/motiv', 'lieblings/tassen']],
+  ['becher-punkte', 'Kaffeebecher „Pünktchen“', 'Becher', 'cup', 'dots', 'white', 36, 'Steinzeug', 1, ['keramik/motiv', 'neu/tassen']],
+  ['becher-salbei', 'Becher Salbeigrün', 'Becher', 'cup', '', 'sage', 34, 'Steinzeug', 0, ['keramik/tafel']],
+  ['becher-welle', 'Becher „Welle“', 'Becher', 'cup', 'wave', 'white', 38, 'Steinzeug', 0, ['keramik/motiv', 'neu/tassen']],
+  ['becher-rose', 'Becher Rosé', 'Becher', 'cup', '', 'rose', 34, 'Steinzeug', 0, ['keramik/tafel', 'lieblings/tassen']],
+  ['filter-punkte', 'Kaffeefilter „Pünktchen“', 'Kaffeefilter', 'filter', 'dots', 'white', 45, 'Steinzeug', 0, ['neu/kaffee']],
+  ['filter-zitrone', 'Kaffeefilter Zitrone', 'Kaffeefilter', 'filter', 'lemon', 'white', 45, 'Steinzeug', 0, ['neu/kaffee']],
+  ['filter-bluete', 'Kaffeefilter „Blaue Blüte“', 'Kaffeefilter', 'filter', 'blossom', 'white', 45, 'Steinzeug', 0, ['neu/kaffee']],
+  ['filter-weiss', 'Kaffeefilter Kreideweiß', 'Kaffeefilter', 'filter', '', 'white', 42, 'Steinzeug', 0, ['neu/kaffee']],
+  ['teller-creme', 'Speiseteller Crème', 'Teller', 'plate', '', 'cream', 36, 'Steinzeug', 0, ['keramik/tafel']],
+  ['teller-blau', 'Frühstücksteller Kobaltblau', 'Teller', 'plate', '', 'blue', 32, 'Steinzeug', 0, ['keramik/tafel']],
+  ['schale-welle', 'Müslischale „Welle“', 'Schale', 'bowl', 'wave', 'white', 29, 'Steinzeug', 0, ['keramik/tafel', 'keramik/motiv']],
+  ['schale-salbei', 'Servierschale Salbei', 'Schale', 'bowl', '', 'sage', 58, 'Steinzeug', 0, ['keramik/tafel']],
+  ['kanne-bluete', 'Teekanne „Blaue Blüte“', 'Teekanne', 'teapot', 'blossom', 'white', 89, 'Steinzeug', 0, ['keramik/tafel', 'keramik/motiv', 'lieblings/kannen']],
+  ['kanne-punkte', 'Teekanne „Pünktchen“', 'Teekanne', 'teapot', 'dots', 'white', 89, 'Steinzeug', 0, ['keramik/tafel', 'lieblings/kannen']],
+  ['krug-streifen', 'Wasserkrug mit Streifen', 'Krug', 'pitcher', 'stripes', 'white', 68, 'Steinzeug', 0, ['keramik/tafel', 'lieblings/kannen', 'keramik/garten']],
+  ['krug-terra', 'Milchkrug Terrakotta', 'Krug', 'pitcher', '', 'terra', 42, 'Steinzeug', 0, ['keramik/tafel', 'lieblings/kannen']],
+  ['vase-bluete', 'Bauchige Vase „Blaue Blüte“', 'Vase', 'vase', 'blossom', 'white', 79, 'Steinzeug', 0, ['keramik/ambiente', 'keramik/motiv', 'lieblings/licht']],
+  ['vase-terra', 'Vase Terrakotta', 'Vase', 'vase', '', 'terra', 69, 'Steinzeug', 0, ['keramik/ambiente', 'neu/objekte']],
+  ['flasche-weiss', 'Flaschenvase Kreideweiß', 'Vase', 'bottle', '', 'white', 49, 'Steinzeug', 0, ['keramik/ambiente', 'neu/objekte', 'lieblings/licht']],
+  ['flasche-punkte', 'Gartenflasche „Pünktchen“', 'Vase', 'bottle', 'dots', 'white', 54, 'Steinzeug, frostfest', 0, ['keramik/garten']],
+  ['vase-herz', 'Gartenvase mit Herz', 'Vase', 'vase', 'heart', 'white', 74, 'Steinzeug, frostfest', 0, ['keramik/garten']],
+  ['windlicht', 'Windlicht „Lichtgefäß“', 'Windlicht', 'lantern', 'holes', 'white', 95, 'Steinzeug, durchbrochen', 0, ['keramik/ambiente', 'lieblings/licht', 'keramik/garten']],
+  ['dose-punkte', 'Vorratsdose „Pünktchen“', 'Dose', 'jar', 'dots', 'white', 44, 'Steinzeug', 0, ['keramik/ambiente', 'keramik/motiv']],
+  ['dose-zitrone', 'Zuckerdose Zitrone', 'Dose', 'jar', 'lemon', 'white', 39, 'Steinzeug', 1, ['keramik/motiv']],
+  ['dose-salbei', 'Badezimmerdose Salbei', 'Dose', 'jar', '', 'sage', 36, 'Steinzeug', 0, ['keramik/ambiente']],
+  ['seifenflasche', 'Seifenspender Kreideweiß', 'Bad', 'bottle', 'stripes', 'white', 46, 'Steinzeug', 0, ['keramik/ambiente']],
+  // Atelierstücke
+  ['gold-amphore', 'Amphore mit goldenen Medaillons', 'Unikat', 'vase', 'gold', 'bisque', 420, 'Porzellan, Gold', 0, ['atelier/gold']],
+  ['gold-flakon', 'Flakon „Schatzkammer“', 'Unikat', 'bottle', 'gold', 'bisque', 240, 'Porzellan, Gold', 0, ['atelier/gold']],
+  ['gold-becher', 'Becher mit Goldrahmen', 'Unikat', 'cup', 'gold', 'bisque', 160, 'Porzellan, Gold', 0, ['atelier/gold']],
+  ['platinvase', 'Platinvase', 'Unikat', 'vase', '', 'bisque', 380, 'Keramik, Platin', 0, ['atelier/gold', 'neu/objekte']],
+  ['relief-torso', 'Relief „Torso I“', 'Wandrelief', 'relief', '', 'bisque', 480, 'Biskuitporzellan', 0, ['atelier/reliefs']],
+  ['relief-torso2', 'Relief „Torso II“', 'Wandrelief', 'relief', '', 'cream', 520, 'Steinzeug, matt', 0, ['atelier/reliefs']],
+  ['stachelvase', 'Stachelvase', 'Skulptur', 'vase', '', 'black', 390, 'Steinzeug, schwarz glasiert', 0, ['atelier/skulpturen', 'neu/objekte']],
+  ['skulptur-licht', 'Skulptur „Durchlicht“', 'Skulptur', 'lantern', 'holes', 'bisque', 890, 'Porzellan, durchbrochen', 0, ['atelier/skulpturen']],
+  ['skulptur-gefaess', 'Gefäßskulptur „Welle“', 'Skulptur', 'vase', 'wave', 'bisque', 640, 'Porzellan', 0, ['atelier/skulpturen']],
+  // Personalisiertes
+  ['name-becher', 'Namenstasse – von Hand beschriftet', 'Becher', 'cup', 'name', 'white', 42, 'Steinzeug', 1, ['personal/namen', 'personal/geburt']],
+  ['name-espresso', 'Espressotasse mit Namen', 'Espressotasse', 'espresso', 'name', 'white', 36, 'Steinzeug', 1, ['personal/namen']],
+  ['herz-becher', 'Hochzeitsbecher mit Herz', 'Becher', 'cup', 'heart', 'white', 42, 'Steinzeug', 1, ['personal/hochzeit']],
+  ['herz-teller', 'Hochzeitsteller mit Datum', 'Teller', 'plate', 'heart', 'cream', 59, 'Steinzeug', 1, ['personal/hochzeit']],
+  ['baby-schale', 'Kinderschale „Blüte“ mit Namen', 'Schale', 'bowl', 'blossom', 'white', 38, 'Steinzeug', 1, ['personal/geburt']],
+  ['firmen-becher', 'Firmenbecher mit Logo', 'Becher', 'cup', 'stripes', 'white', 34, 'Steinzeug', 1, ['personal/firmen']],
+  // Gutscheine
+  ['egutschein-25', 'Gutschein per E-Mail – 25 €', 'Gutschein', 'voucher', '', 'paper', 25, 'Sofort und digital', 1, ['gutscheine/email']],
+  ['egutschein-50', 'Gutschein per E-Mail – 50 €', 'Gutschein', 'voucher', '', 'paper', 50, 'Sofort und digital', 1, ['gutscheine/email']],
+  ['egutschein-100', 'Gutschein per E-Mail – 100 €', 'Gutschein', 'voucher', '', 'paper', 100, 'Sofort und digital', 1, ['gutscheine/email']],
+  ['gutschein-25', 'Gutscheinkarte per Post – 25 €', 'Gutschein', 'voucher', '', 'cream', 25, 'Gedruckte Karte im Umschlag', 1, ['gutscheine/post']],
+  ['gutschein-50', 'Gutscheinkarte per Post – 50 €', 'Gutschein', 'voucher', '', 'cream', 50, 'Gedruckte Karte im Umschlag', 1, ['gutscheine/post']],
+  ['gutschein-100', 'Gutscheinkarte per Post – 100 €', 'Gutschein', 'voucher', '', 'cream', 100, 'Gedruckte Karte im Umschlag', 1, ['gutscheine/post']],
+  ['kurs-schnupper', 'Kursgutschein: Schnupperkurs', 'Kursgutschein', 'voucher', '', 'sage', 69, 'inkl. Material & Brand', 1, ['gutscheine/kurs']],
+  ['kurs-wochenende', 'Kursgutschein: Drehscheiben-Wochenende', 'Kursgutschein', 'wheel', '', 'cream', 249, 'inkl. Material & Brand', 1, ['gutscheine/kurs']]
+];
+const PRODUCTS = RAW.map(([id, name, type, shape, motif, glaze, price, material, pers, inn]) =>
+  ({ id, name, type, shape, motif, glaze, price, material, pers: !!pers, in: inn }));
+const byId = Object.fromEntries(PRODUCTS.map(p => [p.id, p]));
+const prodsIn = (c, s) => PRODUCTS.filter(p => p.in.some(k => s ? k === c + '/' + s : k.startsWith(c + '/')));
+const cat = id => CATS.find(c => c.id === id);
+
+const DESC = p => ({
+  Espressotasse: `Manchmal sind es die kleinen Dinge, die den Tag besonders machen. Diese handgefertigte Espressotasse aus ${p.material} bringt mit ihrem von Hand gemalten Motiv ein Stück mediterrane Lebensfreude auf Ihren Frühstückstisch. Jede Tasse wird einzeln auf der Drehscheibe geformt – kleine Unterschiede in Form und Farbe machen sie zum Unikat.`,
+  Unikat: `Ein Atelierstück von Jeanette & Herz. Alles beginnt mit einem Bleistiftstrich – dann wird die Form frei aufgebaut und im letzten Brand veredelt. Es gibt dieses Stück genau einmal.`,
+  Wandrelief: `Figuratives Relief, von Hand modelliert. Ein ruhiges, sinnliches Stück für Wand und Raum.`,
+  Skulptur: `Freie Arbeit aus dem Atelier in Waal. Jedes Detail ist von Hand geformt – ein Stück, das man immer wieder ansehen möchte.`,
+  Gutschein: `Verschenken Sie Lieblingsstücke: per E-Mail – sofort und digital, oder per Post als gedruckte Karte im Umschlag. Gerne mit Ihrem persönlichen Gruß.`,
+  Kursgutschein: `Selbst töpfern in der Töpferei Waal: Wir zeigen Ihnen Schritt für Schritt, wie aus einem Klumpen Ton Ihr eigenes Stück wird.`
+}[p.type] || `Von Hand gedreht und bemalt in Waal. Dieses Stück aus ${p.material} ist für den täglichen Gebrauch gemacht. Weil jedes Teil handgefertigt ist, ist jedes ein kleines Unikat.`);
+
+// Infoseiten: [Überschrift, Absätze, Button, Link]
+const INFO = {
+  werkstatt: ['Die Werkstatt', ['Hier entsteht jedes Stück – von der ersten Bleistiftskizze bis zum letzten Brand.', 'Gedreht, bemalt und gebrannt in Waal.'], 'Töpferkurse', '#/k/waal/kurse'],
+  kurse: ['Töpferkurse', ['Einmal selbst an der Drehscheibe sitzen: In unseren Kursen zeigen wir Ihnen die Grundlagen.', 'Termine erfahren Sie im Laden oder per E-Mail. Oder Sie verschenken einen Kursgutschein.'], 'Kursgutscheine', '#/k/gutscheine/kurs'],
+  besuch: ['Besuch & Öffnungszeiten', ['Keramikkuss · Peter-Dörfler-Str. 3 · 86875 Waal', 'Mi–Fr 10–18 Uhr · Sa 10–13 Uhr', 'Wir freuen uns auf Ihren Besuch im Laden.'], 'Kontakt', '#/k/ueber/kontakt'],
+  geschichte: ['Keramikkuss', ['Keramik, die mit Ihnen lebt.', 'Von Hand gedreht und bemalt in Waal.', 'Jedes Stück ein Unikat – seit 2002.'], 'Die Werkstatt', '#/k/waal/werkstatt'],
+  versand: ['Lieferung / Rücksendung', ['Jedes Stück wird sorgfältig verpackt und gut geschützt verschickt.', 'Versandkosten, Zahlarten und Lieferzeiten sehen Sie vor dem Abschluss der Bestellung.'], 'Kontakt', '#/k/ueber/kontakt'],
+  pflege: ['Pflegehinweise', ['Unsere Gebrauchskeramik ist für jeden Tag gemacht.', 'Stücke mit Gold oder Platin bitte nur von Hand spülen.'], 'Zur Keramik', '#/k/keramik'],
+  kontakt: ['Kontakt', ['info@keramikkuss.de', 'Peter-Dörfler-Str. 3 · 86875 Waal', 'Mi–Fr 10–18 Uhr · Sa 10–13 Uhr'], 'E-Mail schreiben', 'mailto:info@keramikkuss.de']
+};
+
+/* =========================================================
+   3) Darstellung
+   ========================================================= */
+const eur = n => n.toFixed(2).replace('.', ',') + ' €';
+const $ = id => document.getElementById(id);
+const subHref = (c, s) => s.link || `#/k/${c.id}/${s.id}`;
+const words = (t, start = 0) => t.split(' ').map((w, i) => `<span class="w"><span style="--i:${i + start}">${w}</span></span>`).join(' ');
+
+function tile(t) {
+  if (!t) return '';
+  if (t.sheet) return `<svg viewBox="${t.sheet[0] * 418} ${t.sheet[1] * 418} 418 418"><use href="#sheet"/></svg>`;
+  if (t.cer !== undefined) return `<svg viewBox="${14 + 520 * t.cer} 264 510 720"><use href="#cer"/></svg>`;
+  if (t.src) return `<img src="${A[t.src]}" alt="" loading="lazy">`;
+  return scene(t.art);
+}
+
+function renderNav() {
+  $('nav').innerHTML = CATS.map(c => `
+    <div class="item"><a href="#/k/${c.id}" data-c="${c.id}">${c.name}</a>
+      <div class="drop"><div class="drop-inner">
+        <div class="drop-title"><h4>${c.name}</h4><a href="#/k/${c.id}">Alles ansehen</a></div>
+        <div class="drop-grid">${c.subs.map((s, i) => `<a href="${subHref(c, s)}" style="--i:${i}"><div class="th">${tile(s.t)}</div><span>${s.name}</span></a>`).join('')}</div>
+      </div></div></div>`).join('');
+  $('mnav').innerHTML = `<div class="hd"><span class="logo">Keramikkuss</span><button class="close" onclick="closeAll()">×</button></div>` +
+    CATS.map(c => `<details><summary>${c.name}</summary><a href="#/k/${c.id}">Alles ansehen</a>${c.subs.map(s => `<a href="${subHref(c, s)}">${s.name}</a>`).join('')}</details>`).join('');
+  $('legal').innerHTML = ['Impressum', 'AGB', 'Datenschutz', 'Widerrufsrecht', 'Gewährleistung', 'Vertrag widerrufen']
+    .map(t => `<span class="lg" onclick="toast('${t}: Text folgt')">${t}</span>`).join('<br>');
+  $('wm').innerHTML = [...'Keramikkuss'].map((c, i) => `<span style="--i:${i}">${c}</span>`).join('');
+  document.querySelectorAll('.drop a').forEach(a => a.addEventListener('click', () => { document.activeElement.blur(); const d = a.closest('.drop'); d.style.display = 'none'; setTimeout(() => d.style.display = '', 300); }));
+}
+
+const card = (p, i = 0) => `
+  <a class="card rv" style="--i:${i % 4}" href="#/p/${p.id}">
+    <div class="pic">${art(p.shape, { motif: p.motif, glaze: p.glaze })}${p.pers ? '<span class="tag">Personalisierbar</span>' : ''}
+      <span class="quick" onclick="event.preventDefault();event.stopPropagation();addToCart('${p.id}',1,'',this.parentNode.querySelector('svg'))">In den Warenkorb</span></div>
+    <span class="type">${p.type}</span><h3>${p.name}</h3><span class="price">${p.price >= 200 ? 'Unikat · ' : ''}${eur(p.price)}</span>
+  </a>`;
+
+function viewCollections(c) {
+  return `<div class="page-head rv">${c.script ? `<em class="hand">${c.script}</em>` : ''}<h1>${c.name}</h1>${c.info || c.journal ? '' : `<a class="ul-link" href="#/k/${c.id}/alle">Alle Stücke ansehen</a>`}</div>
+  <div class="coll">${c.subs.map((s, i) => {
+    const n = c.info || c.journal ? '' : prodsIn(c.id, s.id).length;
+    return `<a class="rv" style="--i:${i % 4}" href="${subHref(c, s)}"><div class="pic">${tile(s.t)}</div><h3>${s.name}</h3>${n !== '' ? `<span class="cnt">${n} ${n === 1 ? 'Stück' : 'Stücke'}</span>` : ''}</a>`;
+  }).join('')}</div>`;
+}
+function viewAtelier(withAll = true) {
+  return `<section class="k-dark"><em class="hand rv">Jeanette &amp; Herz</em><h2 class="kh2 rv">Atelierstücke</h2>
+    <div class="kgrid">${cat('atelier').subs.map((s, i) => `<a class="rv" style="--i:${i}" href="#/k/atelier/${s.id}"><figure data-tilt>${tile(s.t)}</figure><h3>${s.name}</h3><span class="klink">Entdecken</span></a>`).join('')}</div>
+    ${withAll ? '<p style="margin-top:3vw"><a class="klink" href="#/k/atelier/alle">Alle Atelierstücke ansehen</a></p>' : ''}</section>`;
+}
+function viewList(c, sub) {
+  const items = sub ? prodsIn(c.id, sub.id) : prodsIn(c.id);
+  const title = sub ? sub.name : 'Alle ' + c.name;
+  const head = c.dark
+    ? `<section class="dark" style="padding-bottom:26px"><div class="page-head"><em class="hand">${c.script}</em><h1>${title}</h1></div>${subnav(c, sub, true)}</section>`
+    : `<div class="page-head">${c.script ? `<em class="hand">${c.script}</em>` : ''}<h1>${title}</h1></div>${subnav(c, sub)}`;
+  return `<div class="crumbs"><a href="#/">Start</a> / <a href="#/k/${c.id}">${c.name}</a>${sub ? ' / ' + sub.name : ''}</div>${head}
+    <div class="sortbar"><span>${items.length} Stücke</span>
+      <label>Sortieren: <select onchange="sortList(this.value)"><option value="">Empfohlen</option><option value="asc">Preis aufsteigend</option><option value="desc">Preis absteigend</option><option value="az">A – Z</option></select></label></div>
+    <div class="grid" id="plist">${items.map(card).join('') || '<p class="empty">Hier kommen bald neue Stücke.</p>'}</div>`;
+}
+function subnav(c, sub, dark) {
+  return `<div class="subnav" ${dark ? 'style="--line:#555"' : ''}>${c.info || c.journal ? '' : `<a href="#/k/${c.id}/alle" class="${!sub ? 'on' : ''}">Alle</a>`}${c.subs.map(s => `<a href="${subHref(c, s)}" class="${sub && sub.id === s.id ? 'on' : ''}">${s.name}</a>`).join('')}</div>`;
+}
+let currentList = [];
+function sortList(v) {
+  const cards = [...$('plist').children];
+  const val = el => byId[el.getAttribute('href').split('/').pop()];
+  if (!currentList.length) currentList = cards.slice();
+  let arr = currentList.slice();
+  if (v === 'asc') arr.sort((a, b) => val(a).price - val(b).price);
+  if (v === 'desc') arr.sort((a, b) => val(b).price - val(a).price);
+  if (v === 'az') arr.sort((a, b) => val(a).name.localeCompare(val(b).name, 'de'));
+  $('plist').replaceChildren(...arr);
+}
+function viewInfo(c, s) {
+  const [h, ps, cta, href] = INFO[s.id];
+  return `<div class="crumbs"><a href="#/">Start</a> / <a href="#/k/${c.id}">${c.name}</a> / ${s.name}</div>${subnav(c, s)}
+    <section class="story"><div class="pic wipe" data-tilt>${tile(s.t)}</div><div class="rv"><em class="hand">${c.script}</em><h2>${h}</h2>${ps.map(p => `<p>${p}</p>`).join('')}<a class="klink" href="${href}">${cta}</a></div></section>`;
+}
+const jcard = (j, i) => `<a class="rv" style="--i:${i}" href="#/k/journal/${j.id}"><figure>${tile(j.t)}</figure><h3>${j.name}</h3><p>${j.teaser}</p></a>`;
+function viewJournal() {
+  return `<section class="k-journal"><em class="hand rv">Atelier-Journal</em><h2 class="kh2 rv">Aus der Werkstatt</h2><div class="kgrid">${JOURNAL.map(jcard).join('')}</div></section>`;
+}
+function viewPost(j) {
+  return `<div class="crumbs"><a href="#/">Start</a> / <a href="#/k/journal">Journal</a> / ${j.name}</div>
+    <article class="post"><em class="hand rv">Atelier-Journal</em><h2 class="kh2 rv">${j.name}</h2><figure class="wipe">${tile(j.t)}</figure>
+    ${j.body.map(p => `<p class="rv">${p}</p>`).join('')}<a class="klink" href="${j.cta[1]}">${j.cta[0]}</a></article>
+    <section class="k-journal" style="padding-top:0"><h2 class="kh2">Weitere Beiträge</h2><div class="kgrid">${JOURNAL.filter(x => x !== j).map(jcard).join('')}</div></section>`;
+}
+function viewProduct(p) {
+  const key = p.in[0].split('/'), c = cat(key[0]), s = c.subs.find(x => x.id === key[1]);
+  const alt = [{ glaze: p.glaze, motif: p.motif }, { glaze: p.glaze, motif: p.motif, sketch: true }];
+  const rel = PRODUCTS.filter(x => x.id !== p.id && x.in.some(k => p.in.includes(k))).slice(0, 4);
+  return `<div class="crumbs"><a href="#/">Start</a> / <a href="#/k/${c.id}">${c.name}</a> / <a href="#/k/${c.id}/${s.id}">${s.name}</a></div>
+  <section class="pdp">
+    <div class="gallery"><div class="main-img" id="mimg" data-tilt>${art(p.shape, alt[0])}</div>
+      <div class="thumbs">${alt.map((a, i) => `<button class="${i ? '' : 'on'}" onclick="swapImg(this,'${p.shape}',${JSON.stringify(a).replace(/"/g, '&quot;')})">${art(p.shape, a)}</button>`).join('')}</div></div>
+    <div class="info">
+      <div class="top"><span>${p.type}</span>${p.pers ? '<span class="pill">Personalisierbar</span>' : ''}</div>
+      <h1>${p.name}</h1>
+      <div class="price">${eur(p.price)}</div>
+      <div class="tax">inkl. MwSt. zzgl. <a href="#/k/ueber/versand">Versandkosten</a></div>
+      <div class="row"><span class="k">Material</span><span>${p.material}</span></div>
+      ${p.pers ? `<div class="row"><span class="k">Ihr Wunschtext</span><input id="pers" maxlength="24" placeholder="z. B. Name, Initialen oder Datum"></div>` : ''}
+      <div class="qty"><button onclick="setQty(-1)" aria-label="weniger"><svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button><span id="q">1</span><button onclick="setQty(1)" aria-label="mehr"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button></div>
+      <button class="btn" onclick="addToCart('${p.id}',+$('q').textContent, $('pers') && $('pers').value, $('mimg').querySelector('svg'))">In den Warenkorb &nbsp;-&nbsp; <b id="btnp">${eur(p.price)}</b></button>
+      <div class="acc open"><button onclick="this.parentNode.classList.toggle('open')">Über dieses Stück <span class="x">×</span></button><div class="body">${DESC(p)}</div></div>
+      <div class="acc"><button onclick="this.parentNode.classList.toggle('open')">Versand &amp; Pflege <span class="x">×</span></button><div class="body">Jedes Stück wird sorgfältig verpackt. ${p.pers ? 'Personalisierte Stücke fertigen wir extra für Sie an – das braucht etwas Zeit. ' : ''}Stücke mit Gold oder Platin bitte nur von Hand spülen.</div></div>
+    </div>
+  </section>
+  ${rel.length ? `<section class="related"><h2>Das könnte Ihnen auch gefallen</h2><div class="grid">${rel.map(card).join('')}</div></section>` : ''}`;
+}
+function swapImg(btn, shape, a) {
+  $('mimg').innerHTML = art(shape, a); watch();
+  btn.parentNode.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === btn));
+}
+let qty = 1, curPrice = 0;
+function setQty(d) { qty = Math.max(1, qty + d); $('q').textContent = qty; $('btnp').textContent = eur(curPrice * qty); }
+
+function viewSearch(q) {
+  const t = q.toLowerCase(), res = PRODUCTS.filter(p => (p.name + ' ' + p.type + ' ' + p.material).toLowerCase().includes(t));
+  return `<div class="page-head"><h1>Suche: „${q.replace(/</g, '&lt;')}“</h1></div><div class="sortbar"><span>${res.length} Treffer</span><span></span></div>
+    <div class="grid" id="plist">${res.map(card).join('') || '<p class="empty">Leider nichts gefunden. Versuchen Sie es mit „Tasse“, „Vase“ oder „Gold“.</p>'}</div>`;
+}
+
+/* Startseite – Aufbau wie Entwurf V6 */
+function split(t, em, h, lines, btn, href, imgLeft) {
+  const fig = `<figure class="wipe">${tile(t)}</figure>`;
+  const txt = `<div class="rv"><em class="hand">${em}</em><h2 class="kh2">${h}</h2><p>${lines.join('<br>')}</p><a class="klink" href="${href}">${btn}</a></div>`;
+  return `<section class="k-split${imgLeft ? ' left' : ''}">${imgLeft ? fig + txt : txt + fig}</section>`;
+}
+function viewHome() {
+  return `
+  <section class="k-hero"><div class="bg" style="--img:url(${A.hero})"></div>
+    <a class="wm" href="#/k/ueber/geschichte">Keramikkuss</a>
+    <h1>${words('Alles beginnt mit einem Bleistiftstrich')}</h1>
+    <div class="scroll-hint">Scrollen<i></i></div></section>
+  <section class="k-film" id="film">
+    <video id="vase" muted playsinline preload="auto" src="${A['bleistift-vase']}" aria-label="Ein Bleistift zeichnet die Stachelvase"></video>
+    <button class="klink" id="again">▶　Abspielen</button></section>
+  ${viewAtelier(false)}
+  ${split({ sheet: [0, 1] }, 'Frisch aus der Werkstatt', 'Neu im Atelier', ['Oben der Filter, darunter die Tasse.', 'Dazwischen die Zeit, die ein guter Kaffee braucht.', 'Entdecken Sie, was in Waal gerade entsteht.'], 'Alle Stücke ansehen', '#/k/neu', false)}
+  ${split({ sheet: [1, 1] }, 'Immer wieder gern', 'Lieblingsstücke', ['Die eine Tasse, nach der Sie morgens greifen.', 'Der Krug, der auch ohne Blumen auf dem Tisch bleibt.', 'Manche Stücke wachsen uns ans Herz.'], 'Lieblingsstücke entdecken', '#/k/lieblings', true)}
+  <section class="k-cer"><h2 class="kh2 rv">Keramik</h2>
+    <div class="cer3">${cat('keramik').subs.slice(0, 3).map((s, i) => `<a class="rv" style="--i:${i}" href="#/k/keramik/${s.id}" aria-label="${s.name}">${tile(s.t)}</a>`).join('')}</div></section>
+  ${split({ sheet: [2, 1] }, 'Ganz persönlich', 'Personalisiertes', ['Ihr Name, Ihre Initialen, Ihr Datum.', 'Von Hand aufgemalt in Waal.', 'Ein Geschenk, das es nur einmal gibt.'], 'Personalisiertes entdecken', '#/k/personal', false)}
+  ${split({ src: 'gutschein' }, 'Freude schenken', 'Gutscheine', ['Per E-Mail – sofort und digital.', 'Per Post – als gedruckte Karte im Umschlag.', 'Mit Ihrem persönlichen Gruß.'], 'Gutschein verschenken', '#/k/gutscheine', true)}
+  ${split({ src: 'werkstatt' }, 'Über uns', 'Keramikkuss', ['Keramik, die mit Ihnen lebt.', 'Von Hand gedreht und bemalt in Waal.', 'Jedes Stück ein Unikat – seit 2002.'], 'Mehr über uns', '#/k/ueber/geschichte', true)}
+  <section class="k-journal"><em class="hand rv">Atelier-Journal</em><h2 class="kh2 rv">Aus der Werkstatt</h2>
+    <div class="kgrid">${JOURNAL.map(jcard).join('')}</div><a class="klink" href="#/k/journal">Alle Beiträge</a></section>`;
+}
+// Video: spielt, sobald es zu sehen ist
+function bindFilm(restart) {
+  const v = $('vase'), b = $('again'); if (!v) return;
+  const play = () => v.play().catch(() => b.textContent = '▶　Abspielen');
+  b.onclick = () => { v.currentTime = 0; play(); };
+  v.onclick = () => v.paused ? play() : v.pause();
+  v.onplay = () => b.textContent = '↻　Von vorn';
+  v.onended = () => b.textContent = '↻　Noch einmal';
+  if (restart) { setTimeout(() => { $('film').scrollIntoView({ behavior: 'smooth' }); v.currentTime = 0; play(); }, 300); return; }
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const o = new IntersectionObserver(([e]) => { if (e.isIntersecting && e.intersectionRatio >= .4 && !v.ended) play(); else if (!e.isIntersecting) v.pause(); }, { threshold: [0, .4] });
+    o.observe(v);
+  }
+}
+
+/* Router mit Seitenwechsel-Animation */
+let firstRoute = true;
+function route() {
+  const parts = decodeURIComponent(location.hash.replace(/^#\/?/, '')).split('/').filter(Boolean);
+  let html = '', active = '', home = false, intro = false;
+  currentList = [];
+  if (!parts.length || parts[0] === 'intro') {
+    html = viewHome(); home = true; intro = parts[0] === 'intro'; active = intro ? 'waal' : '';
+  } else if (parts[0] === 'k') {
+    const c = cat(parts[1]) || CATS[0]; active = c.id;
+    const s = c.subs.find(x => x.id === parts[2]);
+    if (c.journal) html = s ? viewPost(s) : viewJournal();
+    else if (c.info) html = s ? viewInfo(c, s) : viewCollections(c);
+    else if (!parts[2]) html = c.dark ? viewAtelier() + `<div class="page-head rv" style="padding-top:50px"><h1>Ausgewählte Unikate</h1></div><div class="grid">${prodsIn('atelier').slice(0, 4).map(card).join('')}</div>` : viewCollections(c);
+    else html = viewList(c, s);
+  } else if (parts[0] === 'p' && byId[parts[1]]) {
+    const p = byId[parts[1]]; html = viewProduct(p); active = p.in[0].split('/')[0]; qty = 1; curPrice = p.price;
+  } else if (parts[0] === 'suche') {
+    html = viewSearch(parts.slice(1).join('/'));
+  } else html = '<p class="empty">Seite nicht gefunden. <a class="ul-link" href="#/">Zur Startseite</a></p>';
+  document.title = parts[0] === 'p' && byId[parts[1]] ? byId[parts[1]].name + ' – Keramikkuss' : 'Keramikkuss – Handgemachte Keramik aus Waal';
+  document.querySelectorAll('nav.main>.item>a').forEach(a => a.classList.toggle('active', a.dataset.c === active));
+  closeAll();
+  const app = $('app');
+  const show = () => {
+    document.body.classList.toggle('home', home);
+    app.innerHTML = html;
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    app.classList.remove('leave');
+    onScroll(); watch(); bindFx(); if (home) bindFilm(intro);
+  };
+  if (firstRoute) { firstRoute = false; show(); } else { app.classList.add('leave'); setTimeout(show, 260); }
+}
+
+/* Sichtbarkeit: Skizzen zeichnen sich, Inhalte gleiten herein */
+const io = new IntersectionObserver(es => es.forEach(e => {
+  // Bilder mit Wisch-Effekt sind unsichtbar, darum wird ihr Elternteil beobachtet
+  if (e.isIntersecting) { e.target.classList.add('in'); e.target.querySelectorAll(':scope > .wipe').forEach(w => w.classList.add('in')); io.unobserve(e.target); }
+}), { threshold: .15, rootMargin: '0px 0px -40px 0px' });
+function watch() {
+  document.querySelectorAll('#app .sk:not(.in), #app .rv:not(.in), #wm:not(.in)').forEach(el => io.observe(el));
+  document.querySelectorAll('#app .wipe:not(.in)').forEach(w => io.observe(w.parentElement));
+}
+
+/* Effekte: Neigen */
+const fine = matchMedia('(pointer:fine)').matches && !matchMedia('(prefers-reduced-motion:reduce)').matches;
+function bindFx() {
+  if (!fine) return;
+  document.querySelectorAll('#app [data-tilt]').forEach(el => {
+    el.onmousemove = e => {
+      const r = el.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
+      el.style.transform = `perspective(900px) rotateY(${x * 8}deg) rotateX(${-y * 8}deg) scale(1.02)`;
+    };
+    el.onmouseleave = () => el.style.transform = '';
+  });
+}
+
+/* Menü: auf der Startseite erst beim Scrollen sichtbar · Fortschrittsbalken */
+function onScroll() {
+  const y = scrollY, h = document.documentElement.scrollHeight - innerHeight;
+  document.querySelector('header').classList.toggle('show', y > 45);
+  $('prog').style.transform = `scaleX(${h > 0 ? y / h : 0})`;
+}
+addEventListener('scroll', onScroll, { passive: true });
+
+/* Eigener Mauszeiger */
+if (fine) {
+  document.body.classList.add('cc');
+  const cur = $('cur'), ring = $('ring');
+  let mx = -100, my = -100, rx = -100, ry = -100;
+  addEventListener('mousemove', e => { mx = e.clientX; my = e.clientY; cur.style.transform = `translate(${mx}px,${my}px)`; });
+  (function loop() { rx += (mx - rx) * .18; ry += (my - ry) * .18; ring.style.transform = `translate(${rx}px,${ry}px)`; requestAnimationFrame(loop); })();
+  addEventListener('mouseover', e => {
+    const t = e.target;
+    ring.classList.toggle('view', !!t.closest('.coll a, .card, .k-dark a, .cer3 a, .k-journal .kgrid a') && !t.closest('.quick'));
+    ring.classList.toggle('hov', !!t.closest('a, button, select, summary, .lg'));
+    document.body.classList.toggle('dark-hover', !!t.closest('.dark, .k-dark, .k-foot, .k-hero, .btn'));
+  });
+  document.addEventListener('mouseleave', () => { cur.style.opacity = ring.style.opacity = 0; });
+  document.addEventListener('mouseenter', () => { cur.style.opacity = ring.style.opacity = 1; });
+}
+
+/* Ladebildschirm beim ersten Öffnen */
+function loader() {
+  if (matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+  const l = document.createElement('div'); l.id = 'loader';
+  l.innerHTML = `<div class="nm">${[...'Keramikkuss'].map((c, i) => `<span style="--i:${i}">${c}</span>`).join('')}</div><em class="hand" style="opacity:0;animation:fadein 1s ease 1.1s forwards">Alles beginnt mit einem Bleistiftstrich</em>`;
+  document.body.appendChild(l);
+  setTimeout(() => l.classList.add('done'), 2100);
+  setTimeout(() => l.remove(), 3200);
+}
+
+/* =========================================================
+   4) Warenkorb (im Browser gespeichert)
+   ========================================================= */
+let cart = JSON.parse(localStorage.getItem('kk-cart') || '[]');
+function saveCart() { localStorage.setItem('kk-cart', JSON.stringify(cart)); renderCart(); }
+function addToCart(id, n = 1, text = '', src) {
+  const it = cart.find(x => x.id === id && (x.text || '') === (text || ''));
+  if (it) it.n += n; else cart.push({ id, n, text: text || '' });
+  const done = () => { saveCart(); const b = $('badge'); b.classList.remove('bump'); void b.offsetWidth; b.classList.add('bump'); toast(`„${byId[id].name}“ liegt im Warenkorb`); };
+  if (src && fine) fly(src, done); else done();
+}
+/* Das Stück fliegt in den Warenkorb */
+function fly(src, done) {
+  const r = src.getBoundingClientRect(), t = $('cartbtn').getBoundingClientRect();
+  const f = src.cloneNode(true); f.classList.add('flyer');
+  Object.assign(f.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+  document.body.appendChild(f);
+  const dx = t.left + t.width / 2 - (r.left + r.width / 2), dy = t.top + t.height / 2 - (r.top + r.height / 2);
+  document.querySelector('header').classList.add('show');
+  f.animate([
+    { transform: 'translate(0,0) scale(1) rotate(0)', opacity: 1 },
+    { transform: `translate(${dx * .5}px, ${dy * .5 - 120}px) scale(.55) rotate(-12deg)`, opacity: 1, offset: .5 },
+    { transform: `translate(${dx}px, ${dy}px) scale(.06) rotate(20deg)`, opacity: .4 }
+  ], { duration: 900, easing: 'cubic-bezier(.5,0,.3,1)' }).onfinish = () => { f.remove(); done(); };
+}
+function changeQty(i, d) { cart[i].n += d; if (cart[i].n < 1) cart.splice(i, 1); saveCart(); }
+function renderCart() {
+  const n = cart.reduce((a, b) => a + b.n, 0);
+  $('badge').textContent = n || '';
+  $('cart-items').innerHTML = cart.length ? cart.map((it, i) => { const p = byId[it.id]; return `
+    <div class="ci"><a class="th" href="#/p/${p.id}">${art(p.shape, { motif: p.motif, glaze: p.glaze })}</a>
+      <div><h4>${p.name}</h4><small>${p.material}${it.text ? ' · „' + it.text.replace(/</g, '&lt;') + '“' : ''}</small>
+        <div class="mini"><button onclick="changeQty(${i},-1)">–</button><span>${it.n}</span><button onclick="changeQty(${i},1)">+</button></div></div>
+      <div style="text-align:right">${eur(p.price * it.n)}<br><button class="rm" onclick="changeQty(${i},-${it.n})">Entfernen</button></div></div>`; }).join('')
+    : '<p class="empty">Ihr Warenkorb ist noch leer.</p>';
+  const sum = cart.reduce((a, it) => a + byId[it.id].price * it.n, 0);
+  $('cart-sum').textContent = eur(sum);
+}
+function openCart() { toggle('cart', true); }
+
+/* Overlays */
+function toggle(id, on) { closeAll(); $(id).classList.toggle('on', on); $('shade').classList.add('on'); if (id === 'search') setTimeout(() => $('search').querySelector('input').focus(), 200); }
+function closeAll() { ['cart', 'search', 'mnav', 'shade'].forEach(i => $(i).classList.remove('on')); }
+document.addEventListener('keydown', e => e.key === 'Escape' && closeAll());
+let tt; function toast(t) { $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(tt); tt = setTimeout(() => $('toast').classList.remove('on'), 2400); }
+
+/* =========================================================
+   5) Keramikkuss Song – kleine Melodie (Web Audio)
+   ========================================================= */
+let actx, songTimer, step = 0;
+const MEL = [659, 784, 880, 784, 659, 587, 523, 587, 659, 0, 784, 659, 587, 523, 440, 0, 523, 587, 659, 784, 880, 1047, 880, 784, 659, 587, 659, 0, 523, 0, 0, 0];
+const BASS = [131, 131, 110, 110, 87, 87, 98, 98];
+function tone(f, t, len, vol, type = 'sine') {
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = type; o.frequency.value = f;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .02); g.gain.exponentialRampToValueAtTime(.0001, t + len);
+  o.connect(g).connect(actx.destination); o.start(t); o.stop(t + len + .05);
+}
+function toggleSong() {
+  const b = $('song');
+  if (songTimer) { clearInterval(songTimer); songTimer = null; b.classList.remove('on'); return; }
+  actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume();
+  b.classList.add('on');
+  const tick = () => {
+    const t = actx.currentTime + .05, f = MEL[step % MEL.length];
+    if (f) tone(f, t, .9, .09, 'triangle');
+    if (step % 4 === 0) tone(BASS[(step / 4) % BASS.length], t, 1.6, .07);
+    step++;
+  };
+  tick(); songTimer = setInterval(tick, 300);
+}
+
+/* Start */
+renderNav(); renderCart(); loader();
+window.addEventListener('hashchange', route); route();
+</script>
+</body>
+</html>
