@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Schlummer">
+<meta name="theme-color" content="#07060d">
+<title>Schlummer</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@600;800&family=Lexend+Exa:wght@200;300;400&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#07060d;--card:#13111b;--card2:#1a1725;--line:#2a2638;--ink:#f4f1ea;--mute:#8f8a9e;--acc:#f2a07b;--pur:#7b4fe0;--red:#e0533d;--g1:#2f6b4f;--g2:#3fa66a;--g3:#86ec96;--amb:#f0b44c}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+body{background:radial-gradient(120% 60% at 80% 0%,#3a1f7a55,transparent 60%),radial-gradient(90% 50% at 0% 100%,#5a2a8a44,transparent 60%),var(--bg);background-attachment:fixed;min-height:100vh}
+.num{font-family:"Lexend Exa",Inter,sans-serif;font-weight:200;letter-spacing:-.04em;line-height:1}
+.cap{font-size:12px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--mute)}
+.wrap{max-width:540px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 110px)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:26px;padding:20px}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;min-height:44px}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+input{-webkit-user-select:text;user-select:text}
+.view{display:none;animation:in .35s ease}.view.on{display:block}
+@keyframes in{from{opacity:0;transform:translateY(10px)}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<!-- ============ HEUTE ============ -->
+<section class="view on" id="vToday">
+<style>
+header{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
+.brand{font:800 22px/1 Unbounded,sans-serif;letter-spacing:-.02em}
+.brand span{color:var(--acc)}
+#hDate{font-size:14px;color:var(--mute)}
+#score{position:relative;overflow:hidden;background:linear-gradient(160deg,#1d1736,#110f1a 70%);padding-bottom:28px}
+#score .row{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+#sc{font-size:clamp(64px,20vw,96px)}
+#sc small{font-size:14px;letter-spacing:0;vertical-align:top;color:var(--mute);margin-left:4px}
+#tier{font:300 18px "Lexend Exa",sans-serif;color:#c9b9ff;margin-top:6px}
+#verdict{font:600 24px/1.15 Unbounded,sans-serif;letter-spacing:-.02em;margin:14px 0 6px}
+#msg{color:#b9b4c6;font-size:14px;margin:0}
+.orb{width:96px;height:96px;flex:none;border-radius:50%;background:radial-gradient(circle at 32% 28%,#fff 0%,#c9c2ff 18%,#6a5be0 55%,#24196e 100%);box-shadow:0 0 50px #7b6bff66}
+#asleep{margin:-14px 8px 0;position:relative;background:#0e0c15;border-color:#2e2940;padding:18px 20px}
+#dur{font-size:clamp(52px,16vw,76px);margin:8px 0 10px}
+#det{font:600 13px Unbounded,sans-serif;color:var(--acc);letter-spacing:.04em;text-transform:uppercase}
+.acts{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;margin:18px 0 22px}
+.go{display:flex;align-items:center;justify-content:center;gap:10px;min-height:60px;border-radius:999px;background:linear-gradient(90deg,#6d45e0,#9a5cf0);font:600 16px Unbounded,sans-serif;box-shadow:0 10px 40px #7b4fe055}
+.ghost{padding:0 20px;border-radius:999px;background:var(--card2);border:1px solid var(--line);font-weight:600;font-size:15px}
+h2{font:600 20px/1.1 Unbounded,sans-serif;letter-spacing:-.02em;margin:0 0 14px}
+.week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;align-items:end;height:150px;position:relative}
+.week .goal{position:absolute;left:0;right:0;border-top:1px dashed #ffffff33}
+.week .goal span{position:absolute;right:0;top:-18px;font-size:11px;color:var(--mute)}
+.bar{display:flex;flex-direction:column;align-items:center;gap:6px;height:100%;justify-content:flex-end;font-size:12px;color:var(--mute)}
+.bar i{display:block;width:100%;max-width:30px;border-radius:10px;min-height:4px}.bar i:not([class^=c]){background:var(--line)}
+.bar b{font-weight:500;color:var(--ink);font-size:11px}
+</style>
+<header><div class="brand">schlummer<span>.</span></div><div id="hDate"></div></header>
+<div class="card" id="score">
+  <div class="cap" id="nlabel">Noch keine Nacht</div>
+  <div class="row">
+    <div><div class="cap" style="margin-top:10px">Nacht-Score</div><div class="num" id="sc">–<small>/100</small></div><div id="tier"></div></div>
+    <div class="orb" id="orb"></div>
+  </div>
+  <div id="verdict">Willkommen.</div>
+  <p id="msg">Tippe abends auf „Schlafen gehen“ – oder trag deine letzte Nacht nach.</p>
+</div>
+<div class="card" id="asleep">
+  <div class="cap" id="range">Geschlafen</div>
+  <div class="num" id="dur">0h 00m</div>
+  <div id="det">Noch nichts erfasst</div>
+</div>
+<div class="acts">
+  <button class="go" id="goBtn"><svg width="22" height="22" viewBox="0 0 24 24" fill="#fff"><path d="M20 15.5A8.5 8.5 0 0 1 8.5 4a8.5 8.5 0 1 0 11.5 11.5z"/></svg>Schlafen gehen</button>
+  <button class="ghost" id="addBtn">+ Nachtragen</button>
+</div>
+<div class="card"><h2>Letzte 7 Nächte</h2><div class="week" id="week"></div></div>
+</section>
+
+<!-- ============ NÄCHTE ============ -->
+<section class="view" id="vNights">
+<style>
+.top{display:flex;align-items:center;justify-content:space-between;margin:4px 0 14px}
+.back{display:flex;align-items:center;gap:4px;font-size:17px;font-weight:500;padding:0}
+.calt{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:16px}
+.calt h1{font:300 clamp(24px,7vw,32px)/1 "Lexend Exa",sans-serif;letter-spacing:-.05em;margin:0}
+.seg{display:flex;background:#0c0b12;border:1px solid var(--line);border-radius:12px;padding:3px;flex:none}
+.seg button{min-height:34px;padding:0 11px;border-radius:9px;font-size:13px;color:var(--mute)}
+.seg button.on{background:#2a2638;color:var(--ink)}
+.yr{display:flex;align-items:center;gap:2px;font-size:14px;color:var(--mute)}
+.yr button{min-width:40px;min-height:40px;font-size:20px;color:var(--ink)}
+.hy{margin-bottom:16px}
+.ml{display:grid;font-size:12px;color:var(--mute);margin-bottom:6px}
+.ml span{white-space:nowrap}
+.yg{display:grid;grid-template-rows:repeat(7,auto);grid-auto-flow:column;gap:3px}
+.d{aspect-ratio:1;border-radius:50%;padding:0;min-height:0;width:100%;display:block;transition:transform .15s}
+.d.e{background:#ffffff30;transform:scale(.3)}
+.d.f{box-shadow:inset 0 0 0 1px #ffffff22}
+.d.sel{box-shadow:0 0 0 2px var(--bg),0 0 0 3.5px var(--ink)}
+.c0{background:var(--red)}.c1{background:var(--g1)}.c2{background:var(--g2)}.c3{background:var(--g3)}.c4{background:var(--amb)}
+.since{font-size:14px;color:var(--mute);margin:4px 0 6px}.since b{color:var(--ink);font-weight:600}
+.legend{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;font-size:13px;color:var(--mute);margin-bottom:12px}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+.legend .nt{margin-left:auto}.legend .nt i{width:4px;height:4px;background:#ffffff55}
+.stats{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:14px;color:var(--mute)}
+.stats b{font:300 19px "Lexend Exa",sans-serif;color:var(--ink);margin-left:6px}
+.stats small{font-size:13px;margin-left:4px}
+.thumbs{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;margin:18px -20px 0;padding:2px 20px 4px;scrollbar-width:none}
+.thumbs::-webkit-scrollbar{display:none}
+.th{flex:none;scroll-snap-align:start;width:62px;padding:8px 7px 6px;border-radius:14px;background:#0c0b12;border:1px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px;color:var(--mute)}
+.th.on{border-color:var(--ink);color:var(--ink)}
+.th .tg{display:grid;grid-template-rows:repeat(7,4px);grid-auto-flow:column;grid-auto-columns:4px;gap:2px;height:40px}
+.th .tg i{border-radius:50%}.th .tg i:not([class^=c]){background:#ffffff18}
+.th .all{display:grid;grid-template-columns:repeat(6,5px);gap:2px;height:40px;align-content:center}
+.th .all i{height:5px;border-radius:50%}
+.mg{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px 6px}
+.mg .wd{font-size:12px;color:var(--mute);text-align:center}
+.mg .md{aspect-ratio:1;border-radius:50%;display:grid;place-items:center;font:400 14px "Lexend Exa",sans-serif;padding:0;min-height:0;width:100%}
+.mg .md.c0,.mg .md.c1,.mg .md.c2,.mg .md.c3,.mg .md.c4{color:#0b0a10;font-weight:400}
+.mg .md.c1{color:#e8fff0}
+.mg .md.e{color:var(--mute);box-shadow:inset 0 0 0 1px #ffffff14}
+.mg .md.f{color:#ffffff33}
+.mg .md.t{box-shadow:0 0 0 2px var(--bg),0 0 0 3.5px var(--ink)}
+#streak{display:flex;gap:16px;align-items:center;background:#121019;border-color:#33304a;width:min(88%,380px);margin:-26px 0 18px auto;position:relative;box-shadow:0 20px 50px #000a}
+.flame{width:64px;height:64px;flex:none;border-radius:18px;background:#3a2620;display:grid;place-items:center}
+#stN{font-size:60px}
+#stT{font:300 17px "Lexend Exa",sans-serif;margin-top:4px}
+#stS{font:600 11px Unbounded,sans-serif;color:var(--acc);margin-top:6px;text-transform:uppercase;letter-spacing:.04em}
+.list{display:flex;flex-direction:column}
+.it{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:12px 0;border-top:1px solid var(--line);text-align:left;width:100%}
+.it:first-child{border-top:0}
+.it small{display:block;color:var(--mute);font-size:13px}
+.it .h{font:300 17px "Lexend Exa",sans-serif}
+.chip{font-size:13px;font-weight:600;padding:4px 10px;border-radius:999px;background:#2a2638}
+.empty{color:var(--mute);font-size:14px;margin:0}
+.bk{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.bk button,.bk label{flex:1;display:flex;align-items:center;justify-content:center;min-height:46px;border-radius:999px;background:var(--card2);border:1px solid var(--line);font-size:14px;font-weight:600;cursor:pointer}
+#bkMsg{font-size:13px;color:var(--mute);margin:8px 0 0;min-height:18px}
+</style>
+<div class="top">
+  <button class="back" id="backBtn"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 5l-7 7 7 7"/></svg>Nächte</button>
+  <div class="yr"><button id="yPrev" aria-label="Vorheriges Jahr">‹</button><span id="yLab"></span><button id="yNext" aria-label="Nächstes Jahr">›</button></div>
+</div>
+<div class="card" style="padding-bottom:44px">
+  <div class="calt"><h1 id="calTitle">schlafkalender</h1><div class="seg"><button id="mH" class="on">Stunden</button><button id="mS">Score</button></div></div>
+  <div id="cal"></div>
+  <div class="since" id="since"></div>
+  <div class="legend" id="legend"></div>
+  <div class="stats" id="stats"></div>
+  <div class="thumbs" id="thumbs"></div>
+</div>
+<div class="card" id="streak">
+  <div class="flame"><svg width="30" height="30" viewBox="0 0 24 24" fill="#f2a07b"><path d="M12 2s5 5 5 10a5 5 0 0 1-10 0c0-2 1-3.5 1-3.5S9 11 11 11c0-4 1-9 1-9z"/></svg></div>
+  <div><div class="num" id="stN">0</div><div id="stT">Nächte am Stück</div><div id="stS">Leg los – heute Nacht</div></div>
+</div>
+<div class="card">
+  <h2>Verlauf</h2>
+  <div class="list" id="list"></div>
+  <button class="ghost" id="moreBtn" style="width:100%;margin-top:8px">Alle Nächte anzeigen</button>
+  <div class="bk"><button id="expBtn">Backup speichern</button><label>Backup laden<input type="file" id="impIn" accept=".json,application/json" hidden></label></div>
+  <p id="bkMsg">Deine Daten liegen nur auf diesem Handy. Mach ab und zu ein Backup.</p>
+</div>
+</section>
+
+</div>
+
+<!-- ============ UNTERE LEISTE ============ -->
+<style>
+nav{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 12px);z-index:10;display:flex;gap:6px;padding:6px;border-radius:999px;background:#17142299;border:1px solid #ffffff1a;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+nav button{display:flex;align-items:center;gap:8px;padding:0 20px;min-height:50px;border-radius:999px;color:var(--mute);font-weight:600;font-size:14px;transition:background .2s,color .2s}
+nav button.on{background:#2a2638;color:var(--ink)}
+</style>
+<nav>
+  <button class="on" data-v="vToday"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M20 15.5A8.5 8.5 0 0 1 8.5 4a8.5 8.5 0 1 0 11.5 11.5z"/></svg>Heute</button>
+  <button data-v="vNights"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="5" r="2.2"/><circle cx="12" cy="5" r="2.2"/><circle cx="19" cy="5" r="2.2"/><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/><circle cx="5" cy="19" r="2.2"/><circle cx="12" cy="19" r="2.2"/><circle cx="19" cy="19" r="2.2"/></svg>Nächte</button>
+</nav>
+
+<!-- ============ NACHT-MODUS ============ -->
+<style>
+#night{position:fixed;inset:0;z-index:20;display:none;flex-direction:column;align-items:center;justify-content:space-between;padding:calc(env(safe-area-inset-top) + 50px) 20px calc(env(safe-area-inset-bottom) + 30px);background:radial-gradient(80% 50% at 50% 100%,#6b3fd6aa,transparent 70%),linear-gradient(#0d0a1c,#1a1040)}
+#night.on{display:flex;animation:in .5s ease}
+#nDate{font-weight:500;font-size:18px;text-align:center}
+#nClock{font-size:clamp(80px,26vw,140px);text-align:center;margin-top:6px}
+.trk{width:100%;max-width:420px;background:#0d0b16cc;border:1px solid #ffffff1a;border-radius:26px;padding:18px 20px}
+.trk .t{display:flex;align-items:center;gap:8px;font-weight:600}
+.trk .t i{width:12px;height:12px;border-radius:50%;background:var(--pur);animation:p 2s infinite}
+@keyframes p{50%{opacity:.3}}
+#nEl{font-size:46px;margin:10px 0 4px}
+#nSince{color:var(--mute);font-size:14px}
+.wake{width:100%;max-width:420px;min-height:60px;border-radius:999px;background:var(--acc);color:#1a0f08;font:600 17px Unbounded,sans-serif;margin-top:14px}
+.cancel{color:var(--mute);font-size:14px;margin-top:4px}
+</style>
+<div id="night" role="dialog" aria-label="Schlaf läuft">
+  <div><div id="nDate"></div><div class="num" id="nClock">--:--</div></div>
+  <div style="width:100%;display:flex;flex-direction:column;align-items:center">
+    <div class="trk"><div class="t"><i></i>schlummer · läuft</div><div class="num" id="nEl">0h 00m</div><div id="nSince"></div></div>
+    <button class="wake" id="wakeBtn">Aufwachen</button>
+    <button class="cancel" id="cancelBtn">Abbrechen</button>
+  </div>
+</div>
+
+<!-- ============ EINTRAGEN ============ -->
+<style>
+#sheet{position:fixed;inset:0;z-index:30;display:none;align-items:flex-end;justify-content:center;background:#000a}
+#sheet.on{display:flex}
+.sh{width:100%;max-width:540px;background:#15121f;border:1px solid var(--line);border-radius:26px 26px 0 0;padding:22px 18px calc(env(safe-area-inset-bottom) + 18px);max-height:92vh;overflow:auto;animation:up .3s ease}
+@keyframes up{from{transform:translateY(40px);opacity:0}}
+.fr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0}
+label.l{font-size:13px;color:var(--mute);display:block}
+input[type=date],input[type=time]{width:100%;margin-top:6px;font:16px Inter,sans-serif;color:var(--ink);background:#0c0b12;border:1px solid var(--line);border-radius:12px;padding:10px 6px;min-height:46px}
+.step{display:flex;align-items:center;gap:12px;margin-top:6px}
+.step button{width:46px;height:46px;border-radius:14px;background:#0c0b12;border:1px solid var(--line);font-size:22px}
+.step b{font:300 26px "Lexend Exa",sans-serif;min-width:30px;text-align:center}
+.feel{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:6px}
+.feel button{border-radius:12px;background:#0c0b12;border:1px solid var(--line);font-size:13px;padding:6px 2px;line-height:1.2}
+.feel button b{display:block;font:300 18px "Lexend Exa",sans-serif}
+.feel button.on{background:var(--acc);color:#1a0f08;border-color:var(--acc)}
+.btns{display:flex;gap:10px;margin-top:20px}
+.btns .save{flex:1;min-height:54px;border-radius:999px;background:linear-gradient(90deg,#6d45e0,#9a5cf0);font:600 15px Unbounded,sans-serif}
+.del{color:#ff8a7a;padding:0 10px}
+#err{color:#ff8a7a;font-size:14px;min-height:20px;margin:8px 0 0}
+</style>
+<div id="sheet" role="dialog" aria-label="Nacht bearbeiten">
+  <div class="sh">
+    <h2 id="shT">Nacht eintragen</h2>
+    <div class="fr">
+      <label class="l">Aufgewacht am<input type="date" id="fD"></label>
+      <label class="l">Eingeschlafen<input type="time" id="fS"></label>
+      <label class="l">Aufgewacht<input type="time" id="fE"></label>
+    </div>
+    <label class="l">Wie oft warst du wach?</label>
+    <div class="step"><button id="wM" aria-label="weniger">−</button><b id="wV">0</b><button id="wP" aria-label="mehr">+</button></div>
+    <label class="l" style="margin-top:16px">Wie fühlst du dich?</label>
+    <div class="feel" id="feel"></div>
+    <p id="err"></p>
+    <div class="btns"><button class="del" id="delBtn">Löschen</button><button class="ghost" id="closeBtn">Abbrechen</button><button class="save" id="saveBtn">Speichern</button></div>
+  </div>
+</div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const pYmd=s=>{const[a,b,c]=s.split('-').map(Number);return new Date(a,b-1,c)};
+const addD=(s,n)=>{const d=pYmd(s);d.setDate(d.getDate()+n);return ymd(d)};
+const hm=t=>{const d=new Date(t);return pad(d.getHours())+':'+pad(d.getMinutes())};
+const fmt=ms=>{const m=Math.max(0,Math.round(ms/60000));return Math.floor(m/60)+'h '+pad(m%60)+'m'};
+const WD=['So','Mo','Di','Mi','Do','Fr','Sa'],MON=['Jan','Feb','Mär','Apr','Mai','Jun','Jul','Aug','Sep','Okt','Nov','Dez'];
+const MONL=['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+const dl=s=>{const d=pYmd(s);return WD[d.getDay()]+', '+d.getDate()+'. '+MON[d.getMonth()]};
+const dShort=s=>{const d=pYmd(s);return d.getDate()+'. '+MON[d.getMonth()]};
+const FEEL=['mies','müde','okay','gut','top'];
+const KN='schlummer.nights.v1',KA='schlummer.active.v1';
+const LS={get(k,f){try{const v=localStorage.getItem(k);return v?JSON.parse(v):f}catch(e){return f}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+let nights=LS.get(KN,{}),active=LS.get(KA,null),mode='h',year=new Date().getFullYear(),month=null,edit=null;
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
+
+const hrs=n=>(n.end-n.start)/3.6e6;
+const score=n=>{const h=hrs(n);let d=h>=8?(h<=10?60:Math.max(40,60-(h-10)*10)):60*h/8;const f=((n.feel||3)-1)/4*40;return Math.max(0,Math.min(100,Math.round(d+f-Math.min(20,(n.wake||0)*4))))};
+const tier=s=>s>=85?['Sonne','eine starke Nacht.','#fff2c4,#ffb86b,#c45a1e']:s>=70?['Vollmond','eine gute Nacht.','#fff,#c9c2ff,#6a5be0']:s>=50?['Mond','eine okay Nacht.','#fff,#b9b2ee,#3d2f9e']:['Neumond','eine kurze Nacht.','#6a6280,#2b2540,#0e0b1a'];
+const list=()=>Object.values(nights).filter(n=>n&&n.end>n.start).sort((a,b)=>a.id<b.id?-1:1);
+const today=()=>ymd(new Date());
+const hc=h=>h<6?0:h<7?1:h<8?2:h<9?3:4, scc=s=>s<50?0:s<70?1:s<85?2:3;
+const col=n=>'c'+(mode==='h'?hc(hrs(n)):scc(score(n)));
+
+/* ---- Heute ---- */
+function renderTop(){
+  $('#hDate').textContent=dl(today());
+  const L=list(),n=L[L.length-1];
+  if(!n){$('#nlabel').textContent='Noch keine Nacht';return}
+  const s=score(n),t=tier(s),c=t[2].split(',');
+  $('#nlabel').textContent=`Nacht ${L.length} · ${dl(addD(n.id,-1))} → ${dl(n.id)}`;
+  $('#sc').innerHTML=s+'<small>/100</small>';
+  $('#tier').textContent=t[0];$('#verdict').textContent=t[1];
+  $('#orb').style.background=`radial-gradient(circle at 32% 28%,${c[0]} 0%,${c[1]} 25%,${c[2]} 100%)`;
+  const gap=8*3.6e6-(n.end-n.start);
+  $('#msg').textContent=(gap>0?`Dir fehlten ${fmt(gap)} bis zu 8 Stunden.`:'Du hast dein 8-Stunden-Ziel geschafft.')+(n.wake?` Du warst ${n.wake}× wach.`:'');
+  $('#range').textContent=`Geschlafen · ${hm(n.start)} bis ${hm(n.end)}`;
+  $('#dur').textContent=fmt(n.end-n.start);
+  $('#det').textContent=`${n.wake||0}× wach · Gefühl: ${FEEL[(n.feel||3)-1]}`;
+}
+function renderWeek(){
+  const t=today();let h='<div class="goal" style="bottom:calc(22px + (100% - 44px)*.8)"><span>8h</span></div>';
+  for(let i=6;i>=0;i--){const d=addD(t,-i),n=nights[d],v=n?hrs(n):0;
+    h+=`<div class="bar"><b>${n?v.toFixed(1)+'h':''}</b><i class="${n?'c'+hc(v):''}" style="height:calc((100% - 44px)*${Math.min(v,10)/10})"></i>${WD[pYmd(d).getDay()]}</div>`}
+  $('#week').innerHTML=h;
+}
+
+/* ---- Schlafkalender ---- */
+function dotCls(id,t){const n=nights[id];return n?col(n):(id>t?'f':'e')}
+function halfYear(h){
+  const t=today(),first=new Date(year,h*6,1),last=new Date(year,h*6+6,0);
+  const gs=new Date(first);gs.setDate(gs.getDate()-(first.getDay()+6)%7);
+  const W=Math.ceil(((last-gs)/864e5+1)/7);
+  let lab='',cells='';
+  for(let m=h*6;m<h*6+6;m++){const c=Math.floor((new Date(year,m,1)-gs)/864e5/7)+1;lab+=`<span style="grid-column:${c}/span ${Math.max(1,Math.min(4,W-c+1))};grid-row:1">${MON[m]}</span>`}
+  for(let i=0;i<W*7;i++){const d=new Date(gs);d.setDate(gs.getDate()+i);
+    if(d<first||d>last){cells+='<span></span>';continue}
+    const id=ymd(d);cells+=`<button class="d ${dotCls(id,t)}${id===t?' sel':''}" data-d="${id}" aria-label="${dl(id)}"></button>`}
+  const g=`grid-template-columns:repeat(${W},minmax(0,1fr))`;
+  return `<div class="hy"><div class="ml" style="${g}">${lab}</div><div class="yg" style="${g}">${cells}</div></div>`;
+}
+function monthView(){
+  const t=today(),first=new Date(year,month,1),off=(first.getDay()+6)%7,days=new Date(year,month+1,0).getDate();
+  let h=['Mo','Di','Mi','Do','Fr','Sa','So'].map(w=>`<div class="wd">${w}</div>`).join('')+'<span></span>'.repeat(off);
+  for(let d=1;d<=days;d++){const id=ymd(new Date(year,month,d));
+    h+=`<button class="md ${dotCls(id,t)}${id===t?' t':''}" data-d="${id}" aria-label="${dl(id)}">${d}</button>`}
+  return `<div class="mg">${h}</div><div style="height:14px"></div>`;
+}
+function range(){
+  if(month!==null){const a=ymd(new Date(year,month,1)),b=ymd(new Date(year,month+1,0));return list().filter(n=>n.id>=a&&n.id<=b)}
+  return list();
+}
+function renderCal(){
+  $('#yLab').textContent=year;
+  $('#calTitle').textContent=month===null?'schlafkalender':MONL[month].toLowerCase();
+  $('#cal').innerHTML=month===null?halfYear(0)+halfYear(1):monthView();
+  const all=list(),L=range();
+  $('#since').innerHTML=all.length?`Seit ${dShort(all[0].id)} ${all[0].id.slice(0,4)} · <b>${all.length} ${all.length===1?'Nacht':'Nächte'}</b>`:'Noch keine Nächte erfasst';
+  const lg=mode==='h'?[['c0','< 6h'],['c1','6h'],['c2','7h'],['c3','8h'],['c4','9h+']]:[['c0','< 50'],['c1','50+'],['c2','70+'],['c3','85+']];
+  $('#legend').innerHTML=lg.map(x=>`<span><i class="${x[0]}"></i>${x[1]}</span>`).join('')+'<span class="nt"><i></i>nicht erfasst</span>';
+  const avg=L.length?L.reduce((a,n)=>a+(n.end-n.start),0)/L.length:0;
+  let g=0,d=all.length?all[all.length-1].id:null;
+  while(d&&nights[d]&&hrs(nights[d])>=7){g++;d=addD(d,-1)}
+  const third=month===null?`<span>Grüne Serie<b>${g}</b><small>${g===1?'Nacht':'Nächte'}</small></span>`:`<span>Bester Score<b>${L.length?Math.max(...L.map(score)):'–'}</b></span>`;
+  $('#stats').innerHTML=`<span>Nächte<b>${L.length}</b></span><span>Ø<b>${fmt(avg)}</b></span>${third}`;
+  renderThumbs();
+}
+function renderThumbs(){
+  const now=new Date(),lastM=year<now.getFullYear()?11:year>now.getFullYear()?-1:now.getMonth(),t=today();let h='';
+  for(let m=0;m<=lastM;m++){const first=new Date(year,m,1),off=(first.getDay()+6)%7,days=new Date(year,m+1,0).getDate();
+    let g='<span></span>'.repeat(off);
+    for(let d=1;d<=days;d++){const id=ymd(new Date(year,m,d)),n=nights[id];g+=`<i class="${n?col(n):''}"></i>`}
+    h+=`<button class="th${month===m?' on':''}" data-m="${m}"><div class="tg">${g}</div>${MON[m]}</button>`}
+  const rec=list().slice(-12);
+  h+=`<button class="th${month===null?' on':''}" data-m="all"><div class="all">${rec.map(n=>`<i class="${col(n)}"></i>`).join('')||'<i style="background:#ffffff18"></i>'.repeat(12)}</div>Gesamt</button>`;
+  const el=$('#thumbs');el.innerHTML=h;
+  const on=el.querySelector('.on');if(on)el.scrollLeft=on.offsetLeft-el.clientWidth+on.offsetWidth+20;
+}
+function renderStreak(){
+  const L=list(),set=new Set(L.map(n=>n.id));let best=0,run=0,prev=null;
+  for(const n of L){run=prev&&addD(prev,1)===n.id?run+1:1;best=Math.max(best,run);prev=n.id}
+  let cur=0,d=today();if(!set.has(d))d=addD(d,-1);let start=d;
+  while(set.has(d)){cur++;start=d;d=addD(d,-1)}
+  $('#stN').textContent=cur;
+  $('#stT').textContent=cur===1?'Nacht am Stück':'Nächte am Stück';
+  $('#stS').textContent=cur?`Seit ${dShort(start)} · `+(cur>=best?'deine beste bisher':`Rekord: ${best}`):(best?`Rekord: ${best} – heute neu starten`:'Leg los – heute Nacht');
+}
+function renderList(){
+  const all=list().reverse(),L=all.slice(0,showAll?400:14);
+  $('#list').innerHTML=L.length?L.map(n=>`<button class="it" data-d="${n.id}"><span>${dl(n.id)}<small>${hm(n.start)} – ${hm(n.end)}</small></span><span class="h">${fmt(n.end-n.start)}</span><span class="chip">${score(n)}</span></button>`).join(''):'<p class="empty">Hier erscheinen deine Nächte.</p>';
+  $('#moreBtn').style.display=all.length>14&&!showAll?'':'none';
+}
+
+/* ---- Nacht-Modus ---- */
+let tk=null,showAll=false;
+function renderNight(){
+  const on=!!active;$('#night').classList.toggle('on',on);
+  clearInterval(tk);if(!on)return;
+  const up=()=>{const now=new Date();$('#nClock').textContent=hm(now);$('#nDate').textContent=dl(ymd(now));
+    $('#nEl').textContent=fmt(now-active.start);$('#nSince').textContent='seit '+hm(active.start)+' · Gute Nacht'};
+  up();tk=setInterval(up,1000);
+}
+function render(){renderTop();renderWeek();renderCal();renderStreak();renderList();renderNight()}
+
+function put(n){nights[n.id]=n;LS.set(KN,nights);render()}
+function del(id){delete nights[id];LS.set(KN,nights);render()}
+function setActive(v){active=v;LS.set(KA,v);renderNight()}
+
+/* ---- Eintragen ---- */
+let wake=0,feel=3;
+function drawFeel(){$('#feel').innerHTML=FEEL.map((f,i)=>`<button data-f="${i+1}" class="${feel===i+1?'on':''}"><b>${i+1}</b>${f}</button>`).join('');$('#wV').textContent=wake}
+function openSheet(o){
+  edit=o.edit||null;$('#shT').textContent=edit?'Nacht bearbeiten':o.track?'Guten Morgen!':'Nacht eintragen';
+  $('#fD').value=o.date;$('#fS').value=o.s;$('#fE').value=o.e;wake=o.wake||0;feel=o.feel||3;
+  $('#delBtn').style.display=edit?'':'none';$('#err').textContent='';drawFeel();$('#sheet').classList.add('on');
+}
+const close=()=>$('#sheet').classList.remove('on');
+function openDate(d){const n=nights[d];
+  if(n)openSheet({edit:d,date:d,s:hm(n.start),e:hm(n.end),wake:n.wake,feel:n.feel});
+  else if(d<=today())openSheet({date:d,s:'23:00',e:'07:00'})}
+
+$('#feel').addEventListener('click',e=>{const b=e.target.closest('[data-f]');if(b){feel=+b.dataset.f;drawFeel()}});
+$('#wM').onclick=()=>{wake=Math.max(0,wake-1);drawFeel()};
+$('#wP').onclick=()=>{wake=Math.min(20,wake+1);drawFeel()};
+$('#closeBtn').onclick=close;
+$('#sheet').addEventListener('click',e=>{if(e.target.id==='sheet')close()});
+$('#delBtn').onclick=()=>{if(edit)del(edit);close()};
+$('#saveBtn').onclick=()=>{
+  const D=$('#fD').value,S=$('#fS').value,E=$('#fE').value;
+  if(!D||!S||!E){$('#err').textContent='Bitte Datum und beide Uhrzeiten ausfüllen.';return}
+  const end=new Date(D+'T'+E).getTime(),start=new Date((S>E?addD(D,-1):D)+'T'+S).getTime();
+  if(!(end>start)||end-start>20*3.6e6){$('#err').textContent='Die Zeiten passen nicht zusammen.';return}
+  if(edit&&edit!==D)delete nights[edit];
+  put({id:D,start,end,wake,feel});close();
+};
+
+$('#goBtn').onclick=()=>setActive({start:Date.now()});
+$('#cancelBtn').onclick=()=>setActive(null);
+$('#wakeBtn').onclick=()=>{const s=active.start,e=Date.now();setActive(null);
+  if(e-s<10*60000)return;openSheet({track:1,date:ymd(new Date(e)),s:hm(s),e:hm(e)})};
+$('#moreBtn').onclick=()=>{showAll=true;renderList()};
+$('#addBtn').onclick=()=>openDate(today());
+for(const id of ['#cal','#list'])$(id).addEventListener('click',e=>{const b=e.target.closest('[data-d]');if(b)openDate(b.dataset.d)});
+$('#thumbs').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(!b)return;month=b.dataset.m==='all'?null:+b.dataset.m;renderCal()});
+$('#mH').onclick=()=>{mode='h';$('#mH').classList.add('on');$('#mS').classList.remove('on');renderCal()};
+$('#mS').onclick=()=>{mode='s';$('#mS').classList.add('on');$('#mH').classList.remove('on');renderCal()};
+$('#yPrev').onclick=()=>{year--;month=null;renderCal()};
+$('#yNext').onclick=()=>{year++;month=null;renderCal()};
+
+/* ---- Navigation ---- */
+function show(v){document.querySelectorAll('.view').forEach(x=>x.classList.toggle('on',x.id===v));
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));scrollTo(0,0);if(v==='vNights')renderThumbs()}
+document.querySelector('nav').addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(b)show(b.dataset.v)});
+$('#backBtn').onclick=()=>{if(month!==null){month=null;renderCal()}else show('vToday')};
+
+/* ---- Backup ---- */
+$('#expBtn').onclick=()=>{
+  const blob=new Blob([JSON.stringify({app:'schlummer',v:1,nights},null,1)],{type:'application/json'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='schlummer-backup-'+today()+'.json';
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+  $('#bkMsg').textContent='Backup gespeichert.';
+};
+$('#impIn').onchange=async e=>{const f=e.target.files[0];if(!f)return;
+  try{const d=JSON.parse(await f.text()),src=d.nights||d;let c=0;
+    for(const [k,n] of Object.entries(src))if(n&&/^\d{4}-\d{2}-\d{2}$/.test(k)&&n.end>n.start){nights[k]={id:k,start:+n.start,end:+n.end,wake:+n.wake||0,feel:+n.feel||3};c++}
+    LS.set(KN,nights);render();$('#bkMsg').textContent=`${c} Nächte geladen.`;
+  }catch(err){$('#bkMsg').textContent='Die Datei konnte nicht gelesen werden.'}
+  e.target.value='';
+};
+document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
+document.addEventListener('gesturestart',e=>e.preventDefault());
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)render()});
+
+render();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script>
+</body>
+</html>
